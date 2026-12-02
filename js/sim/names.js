@@ -1,6 +1,8 @@
 import { random } from './util.js';
+import { peopleCulture } from './ethnos.js';
 // Nomes de pessoas por cultura, escolhidos pelo país (de jure) da capital ou da província.
-const P = (first, last) => ({ first: first.split(' '), last: last.split(' ') });
+// Partículas (de, van den, De, Dela) ficam presas ao sobrenome que vem depois.
+const P = (first, last) => ({ first: first.split(' '), last: last.replace(/\b(de|van|den|van den|De|Dela) /g, '$1\u00a0').split(' ').map(n => n.replace(/\u00a0/g, ' ')) });
 export const POOLS = {
   pt_br: P('João Ana Pedro Mariana Lucas Juliana Rafael Camila Bruno Larissa Thiago Fernanda Gustavo Beatriz Rodrigo Patrícia', 'Silva Santos Oliveira Souza Lima Pereira Carvalho Ferreira Almeida Ribeiro Gomes Martins Rocha Barbosa Cardoso Teixeira'),
   pt: P('João Inês Miguel Beatriz Tiago Sofia Duarte Leonor Rui Matilde Afonso Catarina Nuno Marta Gonçalo Teresa', 'Costa Ferreira Rodrigues Martins Sousa Pereira Fernandes Gonçalves Lopes Marques Pinto Correia Mendes Nunes Moreira Vieira'),
@@ -46,6 +48,11 @@ export const POOLS = {
   bal: P('Jonas Rūta Mindaugas Laura Andris Ilze Tomas Inga Jānis Kristina Darius Līga Vytautas Agnė Mārtiņš Eglė', 'Kazlauskas Petrauskas Jankauskas Bērziņš Kalniņš Ozoliņš Stankevičius Vasiliauskas Liepiņš Krūmiņš Žukauskas Balodis Paulauskas Zariņš Butkus Vītols'),
   mn: P('Bat-Erdene Oyunchimeg Ganbaatar Altantsetseg Tömör Enkhjargal Bold Sarangerel Batbayar Nomin Dorj Tsetseg Sükh Oyun Erdene Narantuya', 'Batbold Ganbold Enkhbayar Altankhuyag Tsogt Bayar Purev Dashdorj Gantulga Munkh Sukhbaatar Chuluun Davaa Erdenebat Ochir Zorig'),
   pac: P('Josefa Mere Sione Ana Tevita Losana Kalani Leilani Manu Talia Ratu Litia Pita Mele Semisi Lupe', 'Ratu Tuilagi Fifita Tupou Vunipola Matagi Rabuka Bainimarama Taufa Leota Faleolo Seru Kaufusi Toala Sopoaga Natano'),
+  ug: P('Memet Gulnar Erkin Mihrigul Ablimit Aynur Perhat Rukiye Dilshat Nurgul Alim Patime Tursun Zohre Yusup Reyhangul', 'Tohti Hesen Abdurehim Memtimin Osman Ruzi Qasim Sidiq Niyaz Imin Hoshur Kerim Ismayil Barat Yunus Sabit'),
+  ku: P('Azad Berfin Serhat Rojin Baran Zilan Dilovan Evin Rebwar Shilan Kawa Nazdar Hogir Jiyan Sirwan Helin', 'Barzani Talabani Zana Demirtaş Öcalan Mirawdeli Hawrami Soran Qadir Hamawandi Amedi Botani Zebari Dizayee Jaff Sindi'),
+  bo: P('Tenzin Pema Lobsang Dolma Dorje Yangchen Norbu Lhamo Sonam Dekyi Karma Choedon Jigme Metok Phuntsok Diki', 'Gyatso Wangdu Tsering Namgyal Rinzin Wangchuk Dhondup Palden Tashi Yeshi Phuntso Gyaltsen Samdup Choephel Tsultrim Rabten'),
+  ce: P('Ruslan Zarema Aslan Madina Shamil Heda Ramzan Luiza Adam Aset Zelimkhan Kheda Magomed Petimat Anzor Zalina', 'Dudaev Maskhadov Basaev Umarov Zakaev Yandarbiev Gelaev Israilov Khasanov Abubakarov Edilov Saidov Arsanov Vakhidov Aushev Ozdoev'),
+  tt: P('Marat Alsu Rustem Gulshat Ildar Leysan Airat Dinara Ramil Aigul Rinat Guzel Damir Elmira Farit Liliya', 'Shaimiev Minnikhanov Khabirov Valiev Galimov Safin Khayrullin Gabdullin Nurullin Mukhametshin Sabirov Akhmetov Yusupov Zakirov Fazlyev Khusnutdinov'),
 };
 const MAP = {
   pt_br: 'BRA', pt: 'PRT AGO MOZ CPV GNB STP TLS', es: 'ESP MEX ARG COL PER VEN CHL ECU BOL PRY URY CUB DOM GTM HND SLV NIC CRI PAN GNQ SAH',
@@ -83,13 +90,25 @@ export function leaderName(culture, rnd = random) {
   if (i % 2 === 1 && rnd() < 0.8) i -= 1;
   return p.first[i] + ' ' + p.last[Math.floor(rnd() * p.last.length)];
 }
+// Pessoa sem o título, sobrenome e nome de filho(a): quem herda carrega o sobrenome do pai ou da mãe.
+const TITLES = /^(secret[áa]ri[oa]-geral|l[íi]der suprem[oa]|primeir[oa]-ministr[oa]|gr[ãa]-?o?-?duque(sa)?|gr[ãa]-duquesa|presidente|chanceler|general|marechal|gen\.|rei|rainha|imperador|imperatriz|pr[íi]ncipe|princesa|sult[ãa]o|sultana|emira?|czar(ina)?)\s+/i;
+export const personOf = full => String(full || '').trim().replace(TITLES, '');
+export const titleOf = full => String(full || '').trim().match(TITLES)?.[1] || '';
+export const surnameOf = full => personOf(full).split(/\s+/).slice(1).join(' ');
+export function childName(parent, culture, rnd = random) {
+  const p = POOLS[culture] || POOLS.en, mine = personOf(parent).split(/\s+/)[0];
+  const family = surnameOf(parent) || p.last[Math.floor(rnd() * p.last.length)];
+  let first = mine;
+  for (let i = 0; i < 6 && first === mine; i++) first = leaderName(culture, rnd).split(' ')[0];
+  return first + ' ' + family;
+}
 // Título no feminino quando a líder é mulher: Rainha, Imperatriz, Primeira-ministra...
-const TITLE_F = { 'Rei': 'Rainha', 'Imperador': 'Imperatriz', 'Príncipe': 'Princesa', 'Sultão': 'Sultana', 'Czar': 'Czarina', 'Grão-duque': 'Grã-duquesa', 'Primeiro-ministro': 'Primeira-ministra', 'Líder Supremo': 'Líder Suprema', 'Emir': 'Emira' };
+const TITLE_F = { 'Rei': 'Rainha', 'Imperador': 'Imperatriz', 'Príncipe': 'Princesa', 'Sultão': 'Sultana', 'Czar': 'Czarina', 'Grão-duque': 'Grã-duquesa', 'Primeiro-ministro': 'Primeira-ministra', 'Líder Supremo': 'Líder Suprema', 'Emir': 'Emira', 'Secretário-Geral': 'Secretária-Geral' };
 export function genderize(leader) {
-  const s = String(leader || ''); const m = s.match(/^(Líder Supremo|Primeiro-ministro|Grão-duque|[A-Za-zÀ-ÿ]+)\s+(.+)$/);
+  const s = String(leader || ''); const m = s.match(/^(Secretário-Geral|Líder Supremo|Primeiro-ministro|Grão-duque|[A-Za-zÀ-ÿ]+)\s+(.+)$/);
   if (!m || !TITLE_F[m[1]] || !isFemaleName(m[2])) return s;
   return TITLE_F[m[1]] + ' ' + m[2];
 }
 export const nameFor = (data, id) => personName(cultureOf(data, id));
 // Cultura da nação do jogador: país-base da capital.
-export const playerCulture = (s, data) => cultureOf(data, data.geo.cOf?.[s.nation.capitalProv] || data.geo.prov[s.nation.capitalProv]?.a3);
+export const playerCulture = (s, data) => peopleCulture(data, [s.nation.capitalProv]) || cultureOf(data, data.geo.cOf?.[s.nation.capitalProv] || data.geo.prov[s.nation.capitalProv]?.a3);

@@ -726,7 +726,7 @@ export class Game {
   amendConstitution(change) { return this.wrap(amendConstitution(this.s, change)); }
   leaderDies(cause) {
     const s = this.s, L = s.pol.leader;
-    if (s.mode === 'dynasty' || L.heirReady) { const old = L.name; succeed(s, cause); this.log(`${old} morreu. ${s.nation.leader} assume o governo.`, 'bad'); this.notify('Morte do governante', `${old} morreu aos ${Math.floor(L.age)} anos. ${s.nation.leader} (${L.heir.rel}) assume o poder.`); return; }
+    if (s.mode === 'dynasty' || L.heirReady) { const old = L.name; const r = succeed(s, cause), out = r.deposed ? `${r.deposed} é afastado(a) da sucessão; ` : ''; this.log(`${old} morreu. ${out}${r.name} assume o governo.`, 'bad'); this.notify('Morte do governante', `${old} morreu aos ${Math.floor(L.age)} anos. ${out}${r.name} (${r.rel}) assume o poder.`); return; }
     this.pushIssue({ id: `dyn_death_${this.day}`, dyn: true, crisis: true, cat: 'Governante', title: `${L.name} morreu`, desc: `${L.name} morreu aos ${Math.floor(L.age)} anos. O país está de luto, e o palácio, em disputa.`, context: `Herdeiro político: ${L.heir.name} (${L.heir.rel}).`, deadline: 3, default: 0,
       options: [{ text: `Continuar como ${L.heir.name}.`, hint: 'A partida segue com o sucessor; legitimidade cai.', act: { type: 'leader', choice: 'succeed', how: cause } }, { text: 'Encerrar a partida aqui.', hint: 'Fim da história deste governo.', act: { type: 'endgame', ending: 'death' } }] }, { event: true });
   }

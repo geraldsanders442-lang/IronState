@@ -1,7 +1,7 @@
 // Política interna: partidos, parlamento, eleições, facções do regime, gabinete por pasta,
 // vida do governante, golpes e revoluções jogáveis (podem virar guerra civil) e constituição.
 import { clamp, chance, rand, pick, random } from './util.js';
-import { personName, leaderName, genderize } from './names.js';
+import { personName, leaderName, genderize, titleOf, personOf, childName } from './names.js';
 
 const day = s => Math.floor(s.time.min / 1440);
 const culture = s => s.nation.culture || 'en';
@@ -48,6 +48,7 @@ export function initPolitics(s) {
     factions, cabinet: initCabinet(s), leader: initLeader(s), uprising: null,
     const: { system: sys, term: 4, limits: 2, federal: s.policies.autonomy === 'federal', upper: true, judiciary: s.st.political > 40 ? 'independent' : 'controlled', rights: s.st.civil > 45 ? 'broad' : 'limited' },
   };
+  setHeir(s, s.pol.leader);
   computeVote(s, true);
   allocateSeats(s, true);
 }
@@ -169,9 +170,28 @@ function cabinetMods(s) {
 }
 
 // ---------- Governante ----------
+// Como o poder passa: dinastia (monarquia), sucessor designado que pode ser deposto (ditadura) ou vice eleito.
+export function successionKind(s) {
+  const system = s.pol?.const?.system || '';
+  if (system.startsWith('monarchy')) return 'monarchy';
+  return ['oneparty', 'junta', 'theocracy'].includes(system) || electionMode(s) === 'none' ? 'dictator' : 'elected';
+}
+// Filho(a) leva o sobrenome do governante; a idade fica sempre abaixo da dele.
+function newHeir(s, ruler, age, kind, avoid = []) {
+  const child = kind === 'monarchy' || (kind === 'dictator' && chance(0.5));
+  let name = '';
+  for (let i = 0; i < 8 && (!name || name === personOf(ruler) || avoid.includes(name)); i++) name = child ? childName(ruler, culture(s)) : leaderName(culture(s));
+  const sibling = child && age < 32;
+  return { name, kind, blood: child, age: Math.round(child ? Math.max(1, sibling ? age - rand(2, 8) : age - rand(22, 32)) : rand(38, 60)), rel: child ? (sibling ? 'irmão(ã)' : 'filho(a)') : kind === 'elected' ? 'vice-presidente' : pick(['braço-direito', 'chefe da segurança', 'general aliado']) };
+}
+function setHeir(s, L) {
+  const kind = successionKind(s);
+  L.heir = newHeir(s, L.name, L.age, kind);
+  L.line = kind === 'monarchy' ? [newHeir(s, L.name, L.age, kind, [L.heir.name])] : [];
+}
 function initLeader(s) {
   const age = Math.round(rand(42, 68));
-  return { name: s.nation.leader, age, born: -age * 365, health: Math.round(rand(70, 95)), charisma: Math.round(rand(35, 85)), traits: [pick(['carismático', 'paranoico', 'pragmático', 'ideológico', 'vaidoso', 'austero'])], heir: { name: leaderName(culture(s)), rel: pick(['filho(a)', 'vice-presidente', 'sobrinho(a)', 'braço-direito']) }, gen: 1, illness: null };
+  return { name: s.nation.leader, age, born: -age * 365, health: Math.round(rand(70, 95)), charisma: Math.round(rand(35, 85)), traits: [pick(['carismático', 'paranoico', 'pragmático', 'ideológico', 'vaidoso', 'austero'])], heir: null, line: [], gen: 1, illness: null };
 }
 
 // ---------- Rodada semanal ----------
@@ -211,19 +231,45 @@ export function weeklyPolitics(s, data, ctx) {
 function weeklyLeader(s, data, ctx) {
   const L = s.pol.leader, d = day(s);
   L.age = L.age + 1 / 52;
+  const kind = successionKind(s);
+  if (!L.heir || L.heir.kind !== kind) setHeir(s, L);
+  else {
+    if (L.heir.age != null) L.heir.age += 1 / 52;
+    // O sucessor pode ser afastado antes da hora: raro numa dinastia, comum numa ditadura.
+    if (kind !== 'elected' && !L.heirReady && chance(kind === 'monarchy' ? 0.0003 : 0.0015)) {
+      const gone = L.heir.name;
+      L.heir = L.line?.shift() || newHeir(s, L.name, L.age, kind, [gone]);
+      if (kind === 'monarchy') (L.line ||= []).push(newHeir(s, L.name, L.age, kind, [L.heir.name, gone]));
+      ctx.news(kind === 'monarchy' ? `${gone} sai da linha de sucessão; ${L.heir.name} passa à frente.` : `Intriga no palácio: ${gone} é afastado(a) da sucessão. ${L.heir.name} é o novo nome.`, 'warn');
+    }
+  }
   L.health = clamp(L.health - Math.max(0, L.age - 55) * 0.004 + (s.st.health - 50) * 0.0008 + rand(-0.2, 0.2), 0, 100);
   if (!L.illness && chance(0.0015 * (L.age / 60) ** 3 + (L.health < 40 ? 0.006 : 0))) { L.illness = { day: d }; ctx.card(illnessCard(s)); }
   const pDie = Math.max(0, L.age - 62) ** 2 / 300000 + (L.health < 15 ? 0.02 : 0) + (L.illness?.hidden ? 0.004 : 0);
   if (chance(pDie)) ctx.leaderDies?.('natural');
 }
 export function succeed(s, how) {
-  const L = s.pol.leader, heir = L.heir;
-  { const tm = String(s.nation.leader || '').match(/^(Líder Supremo|Primeiro-ministro|Grão-duque|Rei|Imperador|Rainha|Imperatriz|Presidente|Sultão|Sultana|Príncipe|Princesa|Emir|Emira|Czar|Czarina|Marechal|General|Chanceler)\s/); const MF = { Rainha: 'Rei', Imperatriz: 'Imperador', Sultana: 'Sultão', Princesa: 'Príncipe', Emira: 'Emir', Czarina: 'Czar' }; if (tm) heir.name = genderize((MF[tm[1]] || tm[1]) + ' ' + heir.name); }
-  s.nation.leader = heir.name;
-  s.pol.leader = { ...L, name: heir.name, age: Math.round(rand(35, 55)), health: Math.round(rand(70, 95)), charisma: Math.round(rand(30, 80)), traits: [pick(['carismático', 'paranoico', 'pragmático', 'ideológico', 'vaidoso', 'austero'])], heir: { name: personName(culture(s)), rel: pick(['filho(a)', 'vice-presidente', 'braço-direito']) }, gen: (L.gen || 1) + 1, illness: null };
-  const gov = s.pol.parties.find(p => p.gov); if (gov) gov.leader = heir.name;
+  const L = s.pol.leader, kind = successionKind(s);
+  if (!L.heir || L.heir.kind !== kind) setHeir(s, L);
+  let heir = L.heir, deposed = null;
+  // Monarquias quase sempre passam a coroa; ditaduras raramente entregam o poder como planejado.
+  const risk = kind === 'monarchy' ? 0.07 : kind === 'dictator' ? clamp(0.55 - (s.st.legitimacy - 50) / 200 - (L.heirReady ? 0.25 : 0), 0.15, 0.8) : 0;
+  if (chance(risk)) {
+    deposed = heir.name;
+    heir = (kind === 'monarchy' && L.line?.[0]) || { name: leaderName(culture(s)), kind, blood: false, age: Math.round(rand(40, 62)), rel: 'novo homem forte' };
+    s.st.legitimacy = clamp(s.st.legitimacy - 8, 0, 100); s.st.stability = clamp(s.st.stability - 8, 0, 100);
+  }
+  const MF = { Rainha: 'Rei', Imperatriz: 'Imperador', Sultana: 'Sultão', Princesa: 'Príncipe', Emira: 'Emir', Czarina: 'Czar' };
+  const title = titleOf(s.nation.leader);
+  const name = title ? genderize((MF[title] || title) + ' ' + heir.name) : heir.name;
+  s.nation.leader = name;
+  const age = Math.max(18, Math.round(heir.age ?? rand(35, 55)));
+  s.pol.leader = { ...L, name, age, born: day(s) - age * 365, health: Math.round(rand(70, 95)), charisma: Math.round(rand(30, 80)), traits: [pick(['carismático', 'paranoico', 'pragmático', 'ideológico', 'vaidoso', 'austero'])], heir: null, line: [], heirReady: false, gen: (L.gen || 1) + 1, illness: null };
+  setHeir(s, s.pol.leader);
+  const gov = s.pol.parties.find(p => p.gov); if (gov) gov.leader = name;
   s.st.legitimacy = clamp(s.st.legitimacy - 8, 0, 100); s.st.stability = clamp(s.st.stability - 6, 0, 100);
   (s.dynasty ||= []).push({ name: L.name, until: day(s), how });
+  return { name, rel: heir.rel, deposed };
 }
 
 // ---------- Eleições ----------

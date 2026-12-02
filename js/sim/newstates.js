@@ -4,6 +4,8 @@ import { clamp, chance, rand, pick, random } from './util.js';
 import { PLY, entOf, ownerOf, provincesOf, isAlive, components, relAI, shiftRelAI } from './world.js';
 import { transfer } from './war.js';
 import { cultureOf } from './names.js';
+import { peopleCulture } from './ethnos.js';
+import { retireLeader } from './leaders.js';
 import { regionalFlagFor, regionalBest } from './regflags.js';
 import { ptName, ofRegion } from './ptnames.js';
 import { nationalVariant } from './flagstyle.js';
@@ -216,7 +218,7 @@ export function foundState(s, data, ctx, { pids, from, movement, why = 'declara 
   // Mesmo nome ou mesma bandeira regional de um país que já existe: não cria uma república repetida.
   if (from !== PLY && stateExists(s, data, name, rk, movement?.id)) return null;
   if (!prev && Object.values(W.ents).some(e => e.name === name)) name += ' ' + ['Livre', 'Unida', 'Nova'][W.newStates.length % 3];
-  W.ents[id] = { id, name, nameEn: name, short: movement?.short || rgName, iso2: null, cat: 'partially_recognized', parent: null, capital: { name: ptName(data.geo.prov[cap].n), prov: cap }, profile, flag, culture, ideo,
+  W.ents[id] = { id, name, nameEn: name, short: movement?.short || rgName, iso2: null, cat: 'partially_recognized', parent: null, capital: { name: ptName(data.geo.prov[cap].n), prov: cap }, profile, flag, culture, namecul: peopleCulture(data, pids), ideo,
     region: rk || null, revived: prev ? (prev.revived || 0) + 1 : undefined, origin: base?.origin || (from === PLY ? null : from), regions: base?.regions || s.nation.regions, recognition: `Proclamou independência de ${base?.name || s.nation.shortName}`, secededFrom: from, born: day(s), movement: movement?.id };
   const popM = pids.reduce((a, p) => a + (data.geo.prov[p].pop || 0), 0) / 1e6;
   const pc = s.world.c[from];
@@ -227,7 +229,7 @@ export function foundState(s, data, ctx, { pids, from, movement, why = 'declara 
   transfer(s, data, pids, id);
   W.claims.push({ id: 'ind_' + id, claimant: from, holder: id, provs: [...pids], type: 'sovereignty', just: `${base?.name || s.nation.shortName} não reconhece a independência de ${name}.`, strat: 55, dom: 85, risk: 75, status: 'active', src: 'secession' });
   shiftRelAI(s, id, from, -60);
-  if (W.leaders) W.leaders[id] = null;
+  retireLeader(s, id, 'novo Estado');
   W.newStates.push({ id, day: day(s), from, name, revived: !!prev });
   ctx.news?.(prev ? `${name} volta a existir: ${why}, separando-se de ${base?.name || s.nation.shortName}.` : `${name} ${why} e se separa de ${base?.name || s.nation.shortName}. Nova bandeira: ${ideo}.`, 'war');
   return id;

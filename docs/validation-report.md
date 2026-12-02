@@ -1,6 +1,6 @@
 # Relatório de validação do banco geopolítico
 
-Gerado por `tools/validate-world.mjs` em 2026-11-17.
+Gerado por `tools/validate-world.mjs` em 2026-12-02.
 
 ## Cobertura geográfica
 | Item | Total |

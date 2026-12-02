@@ -1,3 +1,4 @@
+import { rivalry, rivalCeiling } from './ethnos.js';
 import { clamp, chance, rand, random } from './util.js';
 import { affinity, profileAxes } from './ideology.js';
 import { ideoRel } from './ideofam.js';
@@ -308,7 +309,9 @@ export function relAI(s, data, a, b) {
     const pa = entOf(s, data, a)?.profile, pb = entOf(s, data, b)?.profile, pa0 = data.reg[a]?.profile, pb0 = data.reg[b]?.profile;
     if (pa && pb && pa0 && pb0) v += ideoRel(pa, pb, s) - ideoRel(pa0, pb0, s);
   }
-  return clamp(v + (s.world.rel[pairKey(a, b)] || 0), -100, 100);
+  // Rivalidades étnicas e históricas limitam o quanto a relação pode melhorar.
+  const riv = rivalry(s, data, a, b);
+  return clamp(Math.min(v + (s.world.rel[pairKey(a, b)] || 0), rivalCeiling(riv)), -100, 100);
 }
 export function shiftRelAI(s, a, b, d) { const k = pairKey(a, b); s.world.rel[k] = clamp((s.world.rel[k] || 0) + d, -150, 150); }
 

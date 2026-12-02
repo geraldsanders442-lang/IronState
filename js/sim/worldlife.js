@@ -1,28 +1,15 @@
 // O mundo vivo: líderes estrangeiros com personalidade e memória, mudanças de regime na IA,
 // tensão mundial, votações na ONU, cúpulas de negociação, espionagem, pesquisa tecnológica e crises globais.
 import { clamp, chance, rand, pick, random, shuffle } from './util.js';
-import { personName, cultureOf, leaderName, genderize } from './names.js';
+import { leaderOf, LTRAITS, setLeaderData, retireLeader, regimeShift, weeklyLeaders } from './leaders.js';
+export { leaderOf, LTRAITS };
 import { PLY, entOf, relAI, playerNeighbors, aiPower } from './world.js';
 
 const day = s => Math.floor(s.time.min / 1440);
 let DATA = null;
-export function setWorldData(d) { DATA = d; }
+export function setWorldData(d) { DATA = d; setLeaderData(d); }
 
 // ---------- Líderes e memória ----------
-export const LTRAITS = { rancoroso: 'Nunca esquece uma ofensa.', oportunista: 'Muda de lado conforme o vento.', ideológico: 'Julga você pela ideologia.', pragmático: 'Negocia com qualquer um.', belicoso: 'Gosta de resolver na força.', pacifista: 'Evita conflitos a quase qualquer custo.', vaidoso: 'Adora honrarias e cúpulas.', paranoico: 'Vê conspirações em tudo.' };
-export function leaderOf(s, id) {
-  const W = s.world; W.leaders ||= {};
-  if (!W.leaders[id] && W.c[id]) {
-    const lib = entOf(s, DATA, id)?.profile?.liberty ?? 50;
-    const title = lib > 60 ? pick(['Presidente', 'Primeiro-ministro', 'Chanceler']) : lib < 30 ? pick(['Presidente', 'General', 'Líder Supremo', 'Rei', 'Emir']) : pick(['Presidente', 'Primeiro-ministro']);
-    const e = entOf(s, DATA, id);
-    const cult = e?.culture || cultureOf(DATA, e?.origin || e?.secededFrom || id);
-    const nm = e?.leaderName && !W.leaderUsed?.[id] ? e.leaderName : leaderName(cult);
-    (W.leaderUsed ||= {})[id] = true;
-    W.leaders[id] = { name: genderize(`${title} ${nm}`), traits: shuffle(Object.keys(LTRAITS)).slice(0, 2), since: day(s), age: Math.round(rand(45, 75)) };
-  }
-  return W.leaders[id];
-}
 export function remember(s, id, text, v) {
   if (!id || id === PLY) return;
   const M = ((s.world.memory ||= {})[id] ||= []);
@@ -43,27 +30,28 @@ function regimeChanges(s, ctx) {
     let kind = null;
     // Choques de estabilidade (escândalos, colheitas ruins, protestos): são a faísca das mudanças de regime.
     if (chance(0.004)) c.stab = clamp(c.stab - rand(12, 28), 5, 95);
-    if (lib > 55 && chance(1 / 208)) kind = 'election';
-    else if (lib < 50 && c.stab < 52 && chance(0.012)) kind = 'coup';
+    if (lib < 50 && c.stab < 52 && chance(0.012)) kind = 'coup';
     else if (c.stab < 32 && chance(0.03)) kind = 'revolution';
     else if (lib < 55 && chance(0.0016)) kind = 'opening';
     else if (lib >= 55 && c.stab < 58 && chance(0.004)) kind = 'backslide';
     if (!kind) continue;
     const old = leaderOf(s, id), nb = playerNeighbors(s, DATA).has(id);
     const prof = { ...e.profile };
-    if (kind === 'election') { prof.liberty = clamp(lib + rand(-6, 6), 30, 98); prof.market = clamp((prof.market ?? 50) + rand(-15, 15), 5, 95); if (chance(0.25)) prof.align = pick(['W', 'WL', 'N', 'EL']); }
     if (kind === 'coup') { prof.liberty = clamp(lib - 25, 3, 40); prof.regime = 'auth'; prof.regimeName = 'Junta militar'; prof.milIntensity = (prof.milIntensity ?? 1) + 0.4; c.stab = clamp(c.stab + 15, 0, 100); }
     if (kind === 'opening') { prof.liberty = clamp(lib + 30, 55, 90); prof.regime = 'dem'; prof.regimeName = 'Democracia em transição'; }
     if (kind === 'backslide') { prof.liberty = clamp(lib - 28, 15, 48); prof.regime = 'hybrid'; prof.regimeName = 'Regime híbrido'; }
     if (kind === 'revolution') { const up = chance(0.5); prof.liberty = clamp(lib + (up ? 30 : -20), 3, 95); prof.regimeName = up ? 'Governo de transição democrática' : 'Governo revolucionário'; prof.regime = up ? 'dem' : 'auth'; c.stab = 40; }
+    delete prof.fam;
+    retireLeader(s, id, { coup: 'golpe', revolution: 'revolução', opening: 'abertura política', backslide: null }[kind]);
     W.ents ||= {}; W.ents[id] = { ...e, profile: prof };
-    W.leaders[id] = null; const L = leaderOf(s, id);
+    const L = leaderOf(s, id);
     const nm = e.name;
-    const txt = kind === 'election' ? `Eleições em ${nm}: ${L.name} vence e substitui ${old.name}.` : kind === 'coup' ? `GOLPE em ${nm}: militares derrubam ${old.name}; ${L.name} assume.` : kind === 'opening' ? `Abertura democrática em ${nm}: ${L.name} assume após reformas.` : kind === 'backslide' ? `Retrocesso em ${nm}: ${L.name} concentra poderes e sufoca a oposição.` : `REVOLUÇÃO em ${nm}: ${old.name} cai; ${L.name} lidera o novo governo.`;
-    ctx.news(txt, kind === 'election' ? 'info' : kind === 'opening' ? 'good' : kind === 'backslide' ? 'warn' : 'war');
+    const txt = kind === 'coup' ? `GOLPE em ${nm}: militares derrubam ${old.name}; ${L.name} assume.` : kind === 'opening' ? `Abertura democrática em ${nm}: ${L.name} assume após reformas.` : kind === 'backslide' ? `Retrocesso em ${nm}: ${L.name} assume poderes excepcionais e sufoca a oposição.` : `REVOLUÇÃO em ${nm}: ${old.name} cai; ${L.name} lidera o novo governo.`;
+    ctx.news(txt, kind === 'opening' ? 'good' : kind === 'backslide' ? 'warn' : 'war');
     (W.regimeLog ||= []).unshift({ day: day(s), id, kind, text: txt }); if (W.regimeLog.length > 40) W.regimeLog.length = 40;
     const p = s.partners[id];
-    if (p && (kind === 'coup' || kind === 'revolution')) { p.rel = clamp(p.rel * 0.5 + rand(-15, 15), -100, 100); p.pact = false; }
+    if (p && (kind === 'coup' || kind === 'revolution')) { p.rel = clamp(p.rel * 0.7 + rand(-8, 8), -100, 100); p.pact = false; }
+    regimeShift(s, DATA, id, e.profile, prof, ctx);
     if (nb && (kind === 'coup' || kind === 'revolution')) ctx.card?.(neighborRegimeCard(s, id, kind, L));
   }
 }
@@ -277,6 +265,7 @@ export function weeklyWorldLife(s, data, ctx) {
   DATA = data;
   for (const id in s.world.c) leaderOf(s, id);
   regimeChanges(s, ctx);
+  weeklyLeaders(s, data, ctx);
   worldTension(s, ctx);
   globalCrises(s, ctx);
   unVote(s, ctx);

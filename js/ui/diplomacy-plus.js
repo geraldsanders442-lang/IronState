@@ -1,3 +1,6 @@
+import { leaderAge, SYSTEM_NAMES } from '../sim/leaders.js';
+import { rivalry, rivalCeiling } from '../sim/ethnos.js';
+import { PLY } from '../sim/world.js';
 import { entityFlag } from './flag.js';
 // Diplomacia ampliada: líder e memória de cada país, cúpula de negociação, espionagem,
 // aba "Mundo" (tensão, crises, mudanças de regime, ONU) e página de Pesquisa.
@@ -14,7 +17,9 @@ export function leaderHTML(game, id) {
   const s = game.s, L = leaderOf(s, id); if (!L) return '';
   const mem = s.world.memory?.[id] || [], ms = memoryScore(s, id);
   const cd = (s.counters.summitCd || {})[id] || 0;
-  return `<div class="row" style="gap:10px;flex-wrap:nowrap;margin-top:8px;align-items:flex-start"><div style="flex:1"><b>${esc(L.name)}</b><div class="small muted">no poder desde ${fmtDate(L.since)} · ${L.traits.map(t => `<span title="${esc(LTRAITS[t])}">${esc(t)}</span>`).join(', ')}</div>
+  return `<div class="row" style="gap:10px;flex-wrap:nowrap;margin-top:8px;align-items:flex-start"><div style="flex:1"><b>${esc(L.name)}</b><div class="small muted">${leaderAge(s, L)} anos · no poder desde ${fmtDate(L.since)} · ${L.traits.map(t => `<span title="${esc(LTRAITS[t])}">${esc(t)}</span>`).join(', ')}</div>
+    <div class="small muted">${esc(SYSTEM_NAMES[L.sys] || '')}${L.line?.[0] ? ` · ${L.sys === 'monarchy' ? 'herdeiro' : 'sucessor'}: ${esc(L.line[0].name)}` : ''}</div>
+    ${rivalry(s, game.data, PLY, id) >= 0.3 ? `<div class="small c-bad">Rivalidade étnica ou histórica: a relação não passa de ${rivalCeiling(rivalry(s, game.data, PLY, id))}, seja qual for o governo.</div>` : ''}
     <div class="small">Memória de você: <b class="${ms > 2 ? 'c-good' : ms < -2 ? 'c-bad' : ''}">${ms > 2 ? 'grata' : ms < -2 ? 'ressentida' : 'neutra'}</b>${mem.length ? ' — ' + mem.slice(0, 3).map(m => `<span class="${m.v > 0 ? 'c-good' : 'c-bad'}">${esc(m.text)}</span> (${fmtDate(m.day)})`).join(' · ') : ''}</div>
     <button class="small primary" data-summit="${id}" style="margin-top:4px" ${cd > game.day ? `disabled title="Próxima cúpula em ${cd - game.day} dias"` : ''}>${cd > game.day ? `Cúpula em ${cd - game.day} dias` : 'Propor cúpula de negociação'}</button></div></div>`;
 }

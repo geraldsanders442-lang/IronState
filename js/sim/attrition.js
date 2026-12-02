@@ -9,6 +9,7 @@
 //   ws        = totais mundiais { mil, civ, ref, lost (bi US$ destruídos), revolts, wars }
 // Em cada país de IA: exh (cansaço 0-100), overext (sobre-extensão 0-1), dmg (parcela devastada 0-1),
 //   milDead / civDead (mil), dmgPrev (controle do efeito no PIB).
+import { retireLeader } from './leaders.js';
 import { clamp, chance, rand, pick, random } from './util.js';
 import { PLY, entOf, provincesOf, ownerOf, setOwner, territoryChanged, aiPower } from './world.js';
 import { famOf, baseOf } from './geopol.js';
@@ -377,8 +378,8 @@ export function labCountryAct(s, data, act, ctx, mark) {
     case 'fresh': delete c.exh; delete c.overext; return mark(`Moral renovado em ${n}: o cansaço de guerra some.`);
     case 'rebuild': { let k = 0; for (const p of ps) if (W.dmg[p]) { W.dmg[p][0] = 0; k++; } c.gdp *= 1 + (c.dmg || 0) * 0.5; c.dmg = 0; return mark(`Plano Marshall para ${n}: ${k} província(s) reconstruída(s).`); }
     case 'disaster': { const hit = [...ps].sort(() => random() - 0.5).slice(0, Math.max(1, Math.ceil(ps.length / 6))); let dead = 0; for (const p of hit) { const D = W.dmg[p] ||= [0, 0, 0, 0, day(s)]; D[0] = clamp(D[0] + 35, 0, 100); const k = popK(data, p) * 0.0006; D[2] += k; dead += k; } c.pop = Math.max(0.01, c.pop - dead / 1000); c.stab = clamp(c.stab - 10, 5, 95); return mark(`Terremoto e enchentes devastam ${hit.length} região(ões) de ${n}: ${fmtK(dead)} mortos.`); }
-    case 'famine': { const dead = c.pop * 1000 * 0.006; c.pop *= 0.994; c.stab = clamp(c.stab - 15, 5, 95); c.gdp *= 0.95; return mark(`Fome em ${n}: ${fmtK(dead)} mortos e revoltas por comida.`); }
-    case 'kill': { if (W.leaders) W.leaders[id] = null; c.stab = clamp(c.stab - 12, 5, 95); return mark(`O governante de ${n} é assassinado; um sucessor assume em meio ao caos.`); }
+    case 'famine': { const dead = c.pop * 1000 * 0.006; c.famine = (c.famine || 0) + 1; c.pop *= 0.994; c.stab = clamp(c.stab - 15, 5, 95); c.gdp *= 0.95; return mark(`Fome em ${n}: ${fmtK(dead)} mortos e revoltas por comida.`); }
+    case 'kill': { retireLeader(s, id, 'assassinato'); c.stab = clamp(c.stab - 12, 5, 95); return mark(`O governante de ${n} é assassinado; um sucessor assume em meio ao caos.`); }
     case 'insurgency': { let k = 0; for (const p of ps) if (W.res[p]) { W.res[p][0] = clamp(W.res[p][0] + 40, 0, 100); k++; } return k ? mark(`Revolta nos territórios conquistados por ${n} (${k} província(s)).`) : 'Este país não tem territórios conquistados.'; }
     case 'pacify': { let k = 0; for (const p of ps) if (W.res[p]) { delete W.res[p]; (W.core[id] ||= []).push(p); k++; } delete c.overext; return k ? mark(`${n} integra plenamente ${k} território(s) conquistado(s).`) : 'Este país não tem territórios conquistados.'; }
     case 'civilwar': {
@@ -400,7 +401,7 @@ export function labCountryAct(s, data, act, ctx, mark) {
     case 'sanction': { W.sanc ||= {}; const top = Object.keys(W.c).filter(x => x !== id && !W.c[x].dep).sort((a, b) => W.c[b].gdp - W.c[a].gdp).slice(0, 12); for (const x of top) W.sanc[x + '>' + id] = day(s); return mark(`As 12 maiores economias impõem sanções a ${n}.`); }
     case 'unsanction': { for (const k in W.sanc || {}) if (k.endsWith('>' + id)) delete W.sanc[k]; return mark(`Sanções contra ${n} são retiradas.`); }
     case 'rename': { const e = entOf(s, data, id); if (!e || !act.name) return ''; W.ents ||= {}; W.ents[id] = { ...e, name: act.name, short: act.name }; return mark(`${n} passa a se chamar ${act.name}.`); }
-    case 'leader': { if (!act.name) return ''; W.leaders ||= {}; const e = entOf(s, data, id); W.ents ||= {}; W.ents[id] = { ...e, leaderName: act.name }; W.leaders[id] = null; if (W.leaderUsed) delete W.leaderUsed[id]; return mark(`${act.name} assume o governo de ${n}.`); }
+    case 'leader': { if (!act.name) return ''; W.leaders ||= {}; const e = entOf(s, data, id); W.ents ||= {}; W.ents[id] = { ...e, leaderName: act.name }; retireLeader(s, id, 'intervenção'); if (W.leaderUsed) delete W.leaderUsed[id]; return mark(`${act.name} assume o governo de ${n}.`); }
   }
   return '';
 }

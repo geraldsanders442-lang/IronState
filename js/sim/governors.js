@@ -3,6 +3,7 @@
 // e podem ser destituídos — o que gera crises internas e externas conforme a liberdade de protesto e o poder do governo.
 import { clamp, chance, rand, pick, random } from './util.js';
 import { personName, cultureOf } from './names.js';
+import { peopleCulture } from './ethnos.js';
 import { BUILDINGS, buildCost } from './markets.js';
 import { regionNeed, bestProvince } from './cabinet.js';
 import { investCash, payInvest } from './finance.js';
@@ -22,7 +23,7 @@ function defaultMode(s) {
 }
 function nameFor(s, data, r) {
   const a3 = data.geo.prov[r.provinces[0]]?.a3;
-  return personName(cultureOf(data, a3) || s.nation.culture || 'en');
+  return personName(peopleCulture(data, r.provinces) || cultureOf(data, a3) || s.nation.culture || 'en');
 }
 export function newLeader(s, data, r, kind, opt = {}) {
   const tk = opt.trait || pick(Object.keys(LEADER_TRAITS)), T = LEADER_TRAITS[tk];

@@ -1,6 +1,7 @@
 // Mundo customizado ("País fraturado"): o jogador (ou um preset) divide países em nações novas, com nome, bandeira,
 // líder, regime e papel (rival, antagonista, aliada, neutra). customData() devolve um mundo-base já reescrito.
 import { personName, leaderName, cultureOf } from './names.js';
+import { peopleCulture } from './ethnos.js';
 import { relAI, shiftRelAI } from './world.js';
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 import { regionalBest, regionalProvinces } from './regflags.js';
@@ -71,7 +72,7 @@ export function fracture(data, parentId, n, seed = '') {
     let ident = regionalIdentity(data, g); if (ident && usedKeys.has(ident.key)) ident = null; if (ident) usedKeys.add(ident.key);
     let anyReg = ident ? null : regionalBest(data, g, 0); if (anyReg && usedKeys.has(anyReg.key)) anyReg = null; if (anyReg) usedKeys.add(anyReg.key);
     const nm = ident ? ident.name : `${base} do ${names[i]}`;
-    return { id, parent: parentId, name: nm, formal: ident ? ofRegion('República de', nm) : nm, leader: leaderName(cult), regime: reg, role: 'neutral', provs: g, flagSpec: ident ? { reg: ident.key } : anyReg ? { reg: anyReg.key } : autoFlag(id, cult, parentId), auto: true, region: ident?.key || null };
+    return { id, parent: parentId, name: nm, formal: ident ? ofRegion('República de', nm) : nm, leader: leaderName(peopleCulture(data, g) || cult), regime: reg, role: 'neutral', provs: g, flagSpec: ident ? { reg: ident.key } : anyReg ? { reg: anyReg.key } : autoFlag(id, cult, parentId), auto: true, region: ident?.key || null };
   });
 }
 
@@ -79,7 +80,7 @@ export function fracture(data, parentId, n, seed = '') {
 function fromRegion(data, key, extra = []) {
   const provs = [...new Set([...regionalProvinces(data, key), ...extra.filter(p => data.geo.prov[p])])]; if (!provs.length) return null;
   const meta = data.regionalFlags?.meta?.[key], a3 = meta?.a3 || data.geo.prov[provs[0]].a3, nm = regionName(meta?.name || key);
-  return { id: 'CW_' + key, parent: a3, name: nm, formal: ofRegion('República de', nm), leader: leaderName(cultureOf(data, a3)), regime: 'democracy', role: 'neutral', provs, flagSpec: { reg: key }, auto: true, region: key };
+  return { id: 'CW_' + key, parent: a3, name: nm, formal: ofRegion('República de', nm), leader: leaderName(peopleCulture(data, provs) || cultureOf(data, a3)), regime: 'democracy', role: 'neutral', provs, flagSpec: { reg: key }, auto: true, region: key };
 }
 const RUS_KEYS = ['rus_tatarstan', 'rus_dagestan', 'rus_chechnya_chechen_republic', 'rus_sakha_yakutia_sakha_republic_yakutia', 'rus_bashkortostan', 'rus_karelia_republic_of_karelia', 'rus_buryatia_republic_of_buryatia', 'rus_komi_republic_komi', 'rus_north_ossetia_alania_north_ossetia', 'rus_ingushetia_republic_of_ingushetia', 'rus_kabardino_balkaria', 'rus_karachay_cherkessia', 'rus_adygea', 'rus_kalmykia_republic_of_kalmykia', 'rus_tuva', 'rus_altai_republic', 'rus_khakassia', 'rus_udmurtia_udmurt_republic', 'rus_mari_el', 'rus_chuvashia_chuvash_republic', 'rus_mordovia', 'rus_crimea_republic_of_crimea'];
 // Divide um país em suas regiões históricas com bandeira real; o restante vira o núcleo (com a bandeira nacional).
@@ -98,7 +99,7 @@ function splitByRegions(d, a3, only) {
     n.provs.forEach(p => taken.add(p)); out.push(n);
   }
   const rest = own.filter(p => !taken.has(p)), ent = d.reg[a3];
-  if (rest.length) { const nm = ent?.name || a3; out.unshift({ id: 'CW_' + a3 + '_core', parent: a3, name: nm, formal: nm, leader: leaderName(cultureOf(d, a3)), regime: 'democracy', role: 'neutral', provs: rest, flagSpec: ent?.iso2 ? { iso: ent.iso2 } : autoFlag('CW_' + a3, cultureOf(d, a3), a3), auto: true, region: null }); }
+  if (rest.length) { const nm = ent?.name || a3; out.unshift({ id: 'CW_' + a3 + '_core', parent: a3, name: nm, formal: nm, leader: leaderName(peopleCulture(d, rest) || cultureOf(d, a3)), regime: 'democracy', role: 'neutral', provs: rest, flagSpec: ent?.iso2 ? { iso: ent.iso2 } : autoFlag('CW_' + a3, cultureOf(d, a3), a3), auto: true, region: null }); }
   return out;
 }
 export const PRESETS = [
@@ -142,7 +143,7 @@ export function customData(base, def) {
     if (REGIMES[nat.regime]) delete profile.fam;
     reg[nat.id] = { ...par, id: nat.id, mapId: nat.id, name: nat.name, nameEn: nat.name, formal: nat.formal || nat.name, iso2: null, iso3: nat.id, cat: 'sovereign', parent: null, playable: true, custom: true,
       pop: Math.round((par.pop || popS) * share), gdp: Math.round((par.gdp || 0) * share * (nat.gdpMul ?? 1)), area: Math.round(sum(provs, 'a')) || par.area, provinces: provs.length, nb: [], sea: par.sea || [],
-      capital: { name: geo.prov[cap].n, prov: cap, pop: geo.prov[cap].pop, xy: geo.prov[cap].c }, profile, origin: nat.parent || prov[provs[0]]?.o3 || null, posture: POSTURES[nat.posture] ? nat.posture : null, culture: cultureOf(base, nat.parent || prov[provs[0]]?.o3), flag: nat.flag || { reg: null, iso: par.iso2?.toLowerCase(), ...(nat.flagSpec || {}) }, leaderName: nat.leader, wscn: 'custom' };
+      capital: { name: geo.prov[cap].n, prov: cap, pop: geo.prov[cap].pop, xy: geo.prov[cap].c }, profile, origin: nat.parent || prov[provs[0]]?.o3 || null, posture: POSTURES[nat.posture] ? nat.posture : null, culture: cultureOf(base, nat.parent || prov[provs[0]]?.o3), namecul: peopleCulture(base, provs), flag: nat.flag || { reg: null, iso: par.iso2?.toLowerCase(), ...(nat.flagSpec || {}) }, leaderName: nat.leader, wscn: 'custom' };
     if (nat.flagSpec) reg[nat.id].flag = nat.flagSpec; else if (par.iso2) reg[nat.id].flag = { iso: par.iso2.toLowerCase() };
     countries[nat.id] = { ...(countries[nat.parent] || {}), sea: countries[nat.parent]?.sea || [] };
   }

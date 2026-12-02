@@ -11,6 +11,7 @@ import { relRecord } from '../sim/world.js';
 import { regionalFlags, historicalFlags, hasIsoFlag, defaultFlag } from './flag.js';
 import { regionalBest } from '../sim/regflags.js';
 import { personName, cultureOf, leaderName } from '../sim/names.js';
+import { peopleCulture } from '../sim/ethnos.js';
 
 const COLORS = ['#e4572e', '#17bebb', '#ffc914', '#76b041', '#9b5de5', '#f15bb5', '#2e86ab', '#f4a259', '#5b8e7d', '#bc4b51', '#8d99ae', '#a3b18a'];
 
@@ -54,7 +55,7 @@ export function openEditor(data, def, { onUse, onSave }) {
     if (cover >= 0.9 && reg) { name = reg.name; flag = isoFlag || (ident ? { reg: ident.key } : null); }            // país inteiro
     else if (ident) { name = ident.name; flag = { reg: ident.key }; region = ident.key; }                         // região com bandeira
     else { name = prov[top].n; const rb = regionalBest(data, n.provs, 0); flag = rb ? { reg: rb.key } : autoFlag(n.id, cultureOf(data, dom), dom); }                                                                  // província sem bandeira: nome dela e bandeira do país
-    if (!n.manualLeader && (n.autoLeader || !n.leader)) { n.leader = leaderName(cultureOf(data, dom)); n.autoLeader = true; }
+    if (!n.manualLeader && (n.autoLeader || !n.leader)) { n.leader = leaderName(peopleCulture(data, n.provs) || cultureOf(data, dom)); n.autoLeader = true; }
     if (!n.manualName) { n.name = name; n.formal = (n.provs.length > 1 && cover < 0.9 ? 'República Federal de ' : 'República de ') + name; }
     if (!n.manualFlag) n.flagSpec = flag || (n.flagSpec?.layout ? n.flagSpec : autoFlag(n.id, cultureOf(data, dom), dom));
     n.region = region;
@@ -197,7 +198,7 @@ export function openEditor(data, def, { onUse, onSave }) {
     if (e.target.closest('[data-frand]')) { const fe = byId(E.flagFor); fe.flagSpec = autoFlag(fe.id + Math.random(), cultureOf(data, fe.parent || 'BRA'), Math.random() < 0.6 ? fe.parent : null); fe.manualFlag = true; draw(); return; }
     if (e.target.closest('[data-pick]') && n) { select(n.id); return; }
     if (card && !e.target.closest('input,select,button,label')) { select(n.id); return; }
-    if (e.target.closest('[data-auto]') && n) { const par = n.parent || 'BRA', cult = cultureOf(data, par), keys = Object.keys(REGIMES); n.leader = leaderName(cult); n.manualLeader = false; n.autoLeader = true; n.regime = keys[Math.floor(Math.random() * keys.length)]; n.manualName = false; n.manualFlag = false; autoIdentity(n); if (!n.region) n.flagSpec = autoFlag(n.id + Math.random(), cult, Math.random() < 0.6 ? par : null); saveDraft(); renderList(false); return; }
+    if (e.target.closest('[data-auto]') && n) { const par = n.parent || 'BRA', cult = cultureOf(data, par), keys = Object.keys(REGIMES); n.leader = leaderName(peopleCulture(data, n.provs) || cult); n.manualLeader = false; n.autoLeader = true; n.regime = keys[Math.floor(Math.random() * keys.length)]; n.manualName = false; n.manualFlag = false; autoIdentity(n); if (!n.region) n.flagSpec = autoFlag(n.id + Math.random(), cult, Math.random() < 0.6 ? par : null); saveDraft(); renderList(false); return; }
     if (e.target.closest('[data-del]') && n) { if (!confirm(`Excluir ${n.name}?`)) return; E.def.nations = E.def.nations.filter(x => x !== n); E.sel = E.def.nations[0]?.id || null; A = assign(); map.recolor(); saveDraft(); renderList(false); return; }
     if (e.target.closest('[data-flagedit]') && n) { E.flagFor = n.id; E.sel = n.id; draw(); return; }
     if (e.target.closest('[data-fr]')) {

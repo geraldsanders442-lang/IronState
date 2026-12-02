@@ -18,6 +18,7 @@ const hashS = str => { let h = 2166136261; for (const c of String(str)) { h ^= c
 export { FAMILIES, famOfProfile, playerFam, compat, ideoRel, POSTURES } from './ideofam.js';
 import { FAMILIES, famOfProfile, playerFam, compat, ideoRel, POSTURES } from './ideofam.js';
 import { labCountryAct, warSummary } from './attrition.js';
+import { retireLeader, regimeShift } from './leaders.js';
 export const famOf = (s, data, id) => id === PLY ? playerFam(s) : famOfProfile(entOf(s, data, id)?.profile);
 const labMul = (s, k) => s?.world?.lab?.[k] ?? 1;
 
@@ -540,8 +541,9 @@ export function labAct(s, data, act, ctx) {
       const e = entOf(s, data, act.id); if (!e) return '';
       const P = { liberal: { liberty: 82, market: 70, regime: 'dem', gov: 'parl', regimeName: 'Democracia liberal' }, socdem: { liberty: 78, market: 42, regime: 'dem', gov: 'parl', regimeName: 'Social-democracia' }, socialist: { liberty: 22, market: 18, regime: 'auth', gov: 'party', regimeName: 'Estado socialista', align: 'E' }, nationalist: { liberty: 22, market: 55, regime: 'auth', gov: 'pres', regimeName: 'Regime nacionalista' }, monarchist: { liberty: 35, market: 55, regime: 'auth', gov: 'amon', regimeName: 'Monarquia' }, theocratic: { liberty: 15, market: 35, regime: 'auth', gov: 'theo', regimeName: 'Teocracia', religiosity: 92 }, junta: { liberty: 10, market: 45, regime: 'auth', gov: 'mil', regimeName: 'Junta militar' }, hybrid: { liberty: 48, market: 55, regime: 'hybrid', gov: 'semi', regimeName: 'Regime híbrido' } }[act.v];
       if (!P) return '';
+      retireLeader(s, act.id, act.how === 'coup' ? 'golpe' : act.how === 'revolution' ? 'revolução' : 'mudança de regime');
       W.ents ||= {}; W.ents[act.id] = { ...e, profile: { ...e.profile, ...P, fam: act.v } };
-      if (W.leaders) W.leaders[act.id] = null;
+      regimeShift(s, data, act.id, e.profile, W.ents[act.id].profile, ctx);
       (W.regimeLog ||= []).unshift({ day: d, id: act.id, kind: 'lab', text: `${nm(s, data, act.id)}: ${FAMILIES[act.v].name}` });
       return mark(`${act.how === 'coup' ? 'Golpe' : act.how === 'revolution' ? 'Revolução' : 'Mudança de regime'} em ${nm(s, data, act.id)}: o país passa a ser ${FAMILIES[act.v].name.toLowerCase()}.`);
     }
