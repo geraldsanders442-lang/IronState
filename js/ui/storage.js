@@ -3,7 +3,8 @@
 //   - IndexedDB (site e IronState.html), ou
 //   - localStorage, se nada disso existir.
 // Saves antigos do localStorage são copiados na primeira abertura.
-const MINE = k => /^ironstate/i.test(k);
+// O cache de fotos (ironstate.img.*) não é save: fica no localStorage, e seus nomes com espaços nem viram arquivo.
+const MINE = k => /^ironstate/i.test(k) && !/^ironstate\.img\./i.test(k);
 
 const idb = () => new Promise((res, rej) => {
   const r = indexedDB.open('ironstate', 1);
