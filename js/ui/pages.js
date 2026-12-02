@@ -1,3 +1,6 @@
+import { mountPlanet } from './pages-planet.js';
+import { pageLegacy } from './pages-legacy.js';
+import { entName } from '../sim/war.js';
 import { $, esc, num, money, signed, bar, tone, deltaTone, statName, toast } from './dom.js';
 import { STAT_INFO, GROUPS } from '../sim/constants.js';
 import { fmtDate, fmtTime } from '../sim/util.js';
@@ -25,9 +28,11 @@ import { taxPage } from './pages-tax.js';
 import { ethnicPage } from './pages-minority.js';
 
 export const NAV = [
-  ['Nação', [['overview', 'Visão geral'], ['issues', 'Questões'], ['stats', 'Estatísticas'], ['analysis', 'Gráficos e plano']]],
-  ['Governo', [['budget', 'Orçamento'], ['initiatives', 'Iniciativas'], ['economy', 'Economia'], ['laws', 'Leis e direitos'], ['rights', 'Minorias e direitos'], ['urban', 'Desenvolvimento urbano'], ['health', 'Saúde e saneamento'], ['tax', 'Impostos e tarifas'], ['regions', 'Regiões e vocações'], ['research', 'Pesquisa']]],
-  ['Poder', [['politics', 'Política'], ['chief', 'Chefe de gabinete'], ['propaganda', 'Propaganda'], ['ethnic', 'Povos e minorias'], ['order', 'Ordem e êxodo'], ['society', 'Sociedade e gabinete'], ['diplomacy', 'Diplomacia'], ['military', 'Forças armadas'], ['map', 'Mapa-múndi'], ['rankings', 'Rankings']]],
+  ['Nação', [['overview', 'Visão geral'], ['issues', 'Questões'], ['stats', 'Estatísticas'], ['analysis', 'Gráficos e plano'], ['legacy', 'Conquistas']]],
+  ['Economia', [['budget', 'Orçamento'], ['economy', 'Economia'], ['tax', 'Impostos e tarifas'], ['initiatives', 'Iniciativas'], ['urban', 'Desenvolvimento urbano'], ['regions', 'Regiões e vocações'], ['research', 'Pesquisa']]],
+  ['Sociedade', [['laws', 'Leis e direitos'], ['rights', 'Minorias e direitos'], ['health', 'Saúde e saneamento'], ['ethnic', 'Povos e minorias'], ['order', 'Ordem e êxodo'], ['society', 'Sociedade e gabinete']]],
+  ['Poder', [['politics', 'Política'], ['chief', 'Chefe de gabinete'], ['propaganda', 'Propaganda'], ['military', 'Forças armadas']]],
+  ['Mundo', [['diplomacy', 'Diplomacia'], ['map', 'Mapa-múndi'], ['planet', 'Planeta'], ['rankings', 'Rankings']]],
   ['Arquivo', [['reports', 'Relatórios'], ['encyclopedia', 'Enciclopédia'], ['editor', 'Editor e mods'], ['options', 'Opções']]],
 ];
 
@@ -239,6 +244,12 @@ function reportsPage(el, game) {
 }
 
 export const PAGES = {
+  legacy: pageLegacy,
+  planet: (el, game) => mountPlanet(el, {
+    s: game.s, data: game.data, focus: 'PLY',
+    nm: id => id === 'PLY' ? game.s.nation.shortName : entName(game.s, game.data, id),
+    fl: (id, w) => entityFlag(game.s.world.ents?.[id] || game.data.reg[id], w, game.data.reg),
+  }),
   rights: rightsPage, health: healthPage, tax: taxPage, ethnic: ethnicPage, chief: chiefPage, order: orderPage, propaganda: propagandaPage, regions: regionsPage,
   overview, issues: issuesPage, stats: statsPage, analysis: analysisPage, reports: reportsPage,
   budget: budgetPage, initiatives: initiativesPage, economy: economyHub, laws: lawsPage, urban: urbanPage,

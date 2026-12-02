@@ -54,7 +54,7 @@ export function showNewspaper(game, t, { notes = [], onCards, onClose, extraTop 
     ${extraTop}
     ${notes.map(([h, x]) => `<div class="paper-urgent"><b>URGENTE — ${esc(h)}</b> ${esc(x)}</div>`).join('')}
     <div class="paper-grid">
-      <div>${lead ? art(lead, 230, true) : `<article class="lead"><figure data-photo="${esc(city)}" data-seed="${t.week}" data-h="230"></figure><h1>Semana tranquila em ${esc(s.nation.shortName)}</h1><p>Nenhum grande acontecimento abalou o país.</p></article>`}</div>
+      <div>${lead ? art(lead, 230, true) : `<article class="lead"><figure data-photo="${esc(city)}" data-seed="${t.week}" data-h="230"></figure><h1>${esc(s.nation.shortName)}: semana tranquila</h1><p>Nenhum grande acontecimento abalou o país.</p></article>`}</div>
       <aside class="paper-side">
         <div class="ps-box"><b>Indicadores da semana</b><div class="small">Apoio ${d('support')} · Estabilidade ${d('stability')}<br>Inflação ${num(t.to.inflation, 1)}% · Tesouro ${money(t.to.treasury)}</div></div>
         ${poll ? `<div class="ps-box"><b>Pesquisa da semana</b><div class="poll-big">${poll.approval}%</div><div class="small">aprovam o governo ${prev ? `(${signed(poll.approval - prev.approval, 0)} em uma semana)` : ''}</div></div>` : ''}

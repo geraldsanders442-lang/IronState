@@ -19,6 +19,8 @@ import { setLang } from './i18n.js';
 import { ascentHub } from './ascent-ui.js';
 import { warStanding } from '../sim/campaign.js';
 import { mountObservatory } from './observatory.js';
+import { createStorage } from './storage.js';
+import { initSimWorker } from './simclient.js';
 let obsInst = null;
 
 const DATA_FILES = ['initiatives', 'policies', 'identity', 'geo/countries.geo', 'geo/provinces.geo', 'geo/edges.geo', 'world/registry', 'world/relations', 'world/organizations', 'world/claims', 'world/scenarios', 'flags/current', 'flags/historical', 'world/world_scenarios', 'flags/regional', 'health', 'minorities'];
@@ -37,7 +39,9 @@ async function loadData() {
   // Corpos das bandeiras regionais e emblemas do Commons (pesados): chegam depois da primeira tela, sem travar a abertura.
   const lazy = () => Promise.all([get('flags/regional.svg'), get('flags/emblems-commons')]).then(([bodies, emb]) => addFlagBodies(bodies, emb)).catch(() => {});
   (globalThis.requestIdleCallback || (f => setTimeout(f, 300)))(lazy);
-  return prepareData({ issues, events, initiatives, policies, identity, geo: { countries: gc, provinces: gp, edges: ge }, registry, relations, orgs, claims, scenarios, worldScenarios: worldScen, regionalFlags: flagsReg, health, minorities });
+  const raw = ({ issues, events, initiatives, policies, identity, geo: { countries: gc, provinces: gp, edges: ge }, registry, relations, orgs, claims, scenarios, worldScenarios: worldScen, regionalFlags: flagsReg, health, minorities });
+  initSimWorker(raw);
+  return prepareData(raw);
 }
 
 function showSetup() {
@@ -138,16 +142,35 @@ export function renderTicker() {
   t.innerHTML = `<b>MANCHETES</b><div class="tk-wrap"><div class="tk-run" style="animation-duration:${Math.max(30, game.s.log.slice(0, 14).reduce((a, l) => a + l.text.length, 0) / 7)}s">${items}${items}</div></div>`;
 }
 
+// Seções do menu abertas: as que o jogador deixou abertas, mais a da página atual.
+const NAV_KEY = 'ironstate.nav';
+function navSaved() { try { return new Set(JSON.parse(localStorage.getItem(NAV_KEY)) || ['Nação', 'Economia']); } catch { return new Set(['Nação', 'Economia']); } }
+let navForced = null;
+function navOpen(current) {
+  const open = navSaved(), sec = NAV.find(([, items]) => items.some(x => x[0] === current))?.[0];
+  if (sec && navForced !== sec) open.add(sec);
+  return open;
+}
+function navToggle(sec) {
+  const open = navOpen(page);
+  if (open.has(sec)) { open.delete(sec); navForced = sec; } else { open.add(sec); navForced = null; }
+  try { localStorage.setItem(NAV_KEY, JSON.stringify([...open])); } catch {}
+  renderNav();
+}
+
 function renderNav() {
   const s = game.s;
   let html = '';
+  const open = navOpen(page);
   for (const [sec, items] of NAV) {
-    html += `<div class="sec">${sec}</div>`;
+    const closed = !open.has(sec);
+    const waiting = closed && items.some(x => x[0] === 'issues') && s.issues.pending.length ? `<span class="badge">${s.issues.pending.length}</span>` : '';
+    html += `<button class="sec sec-btn" data-navsec="${sec}" aria-expanded="${!closed}">${closed ? '▸' : '▾'} ${sec}${waiting}</button>`;
     for (const [id, name] of items) {
       const lock = s.ascent && ASCENT_LOCKED.has(id) ? ' 🔒' : '';
       const badge = id === 'issues' && s.issues.pending.length ? `<span class="badge">${s.issues.pending.length}</span>`
         : id === 'military' && s.wars.some(w => w.active) ? '<span class="badge">!</span>' : '';
-      html += `<a href="#" data-go="${id}" class="${id === page ? 'active' : ''}"><svg viewBox="0 0 20 20">${ICONS[id] || ICONS.reports}</svg>${name}${lock}${badge}</a>`;
+      html += `<a href="#" data-go="${id}" ${closed ? 'hidden' : ''} class="${id === page ? 'active' : ''}"><svg viewBox="0 0 20 20">${ICONS[id] || ICONS.reports}</svg>${name}${lock}${badge}</a>`;
     }
   }
   $('#sidebar').innerHTML = html;
@@ -264,6 +287,8 @@ function bind() {
     if (e.target.closest('button')) sfx('click');
     if (e.target.closest('[data-endturn]')) { sfx('turn'); nextWeek(); }
     if (e.target.closest('[data-open-issue]')) showCard(game.s.issues.pending[0]?.id);
+    const sec = e.target.closest('[data-navsec]');
+    if (sec && !game.s?.spectator) { navToggle(sec.dataset.navsec); return; }
     const g = e.target.closest('[data-go]');
     if (g && !game.s?.spectator) { e.preventDefault(); go(g.dataset.go); }
   });
@@ -290,6 +315,12 @@ function bind() {
 }
 
 async function main() {
+  // No app desktop, links externos abrem no navegador do sistema.
+  const invoke = window.__TAURI__?.core?.invoke;
+  if (invoke) document.addEventListener('click', e => {
+    const a = e.target.closest?.('a[href^="https://"]');
+    if (a) { e.preventDefault(); invoke('open_url', { url: a.href }).catch(() => toast('Não foi possível abrir o link.', 'warn')); }
+  });
   initTips();
   let data;
   try { data = await loadData(); }
@@ -297,7 +328,9 @@ async function main() {
     document.body.innerHTML = `<div style="padding:30px;font-family:Verdana"><h2>Não foi possível carregar os dados do jogo</h2><p>Abra o arquivo <b>IronState.html</b> (versão em arquivo único), que funciona com dois cliques, ou rode <code>node serve.mjs</code> e acesse http://localhost:8080.</p><p class="muted">${esc(e.message)}</p></div>`;
     return;
   }
-  game = new Game(data);
+  const storage = await createStorage();
+  if (storage && 'onError' in storage) storage.onError = () => toast('Não foi possível gravar o save. Verifique o espaço em disco.', 'bad');
+  game = new Game(data, storage);
   window.ironState = game; // acesso pelo console para depuração
   ctx.game = game;
   bind();

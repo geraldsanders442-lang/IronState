@@ -1,0 +1,19 @@
+{
+  "name": "iron-state",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Iron State — sandbox geopolítico",
+  "scripts": {
+    "start": "node serve.mjs",
+    "test": "node tools/test-all.mjs",
+    "build": "node tools/build-site.mjs && node tools/build-single.mjs",
+    "build:desktop": "node tools/build-desktop.mjs",
+    "tauri": "tauri",
+    "desktop": "tauri dev",
+    "installer": "tauri build"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2"
+  }
+}

@@ -36,6 +36,9 @@ import { wrOfIds } from './worldregions.js';
 import { worldData, initWorldScenario, weeklyWorldScenario } from './worldscen.js';
 import { applySplits } from './munis.js';
 import { initGeopol, weeklyGeopol, labAct, computeMeters } from './geopol.js';
+import { recordWorldStats } from './worldstats.js';
+import { weeklyPlanet } from './planet.js';
+import { recordAnnals, weeklyAchievements } from './annals.js';
 import { weeklyAttrition } from './attrition.js';
 import { weeklyGovernors, initGovernors, setGovMode, setAutonomy, removeLeader, appointNew, fundWork } from './governors.js';
 import { initCabinet2, weeklyCabinet, cabinetAct, setMandate, hireAdvisor, fireAdvisor, advisorCandidates, train, notePolicyChange, noteEconChange } from './cabinet.js';
@@ -374,6 +377,8 @@ export class Game {
       weeklyForces(s, data, c);
       weeklyAiWarFronts(s, data, c);
       weeklyAttrition(s, data, c);
+      weeklyPlanet(s, data, c, this.day);
+      weeklyAchievements(s, this.day, name => this.notify?.('Conquista', name, 'good'));
       if (!micro) weeklyWorldWar(s, data, c);
       weeklyWorldScenario(s, data, c);
       weeklyCovert(s, data, c);
@@ -885,9 +890,14 @@ export class Game {
     s.world.obsStart = { day: this.day, owner, countries: Object.keys(s.world.c).filter(id => !s.world.c[id].dep), fam: {}, gdp: Object.values(s.world.c).filter(c => !c.dep).sort((a, b) => b.gdp - a.gdp).slice(0, 10).map(c => [c.id, c.gdp]), names: {} };
     for (const id of s.world.obsStart.countries) { s.world.obsStart.names[id] = this.data.reg[id]?.name || s.world.ents?.[id]?.name || id; }
     s.world.editions = [];
+    recordWorldStats(s, data, this.day);
+    recordAnnals(s, data, this.day);
   }
   observerWeek() {
     const s = this.s;
+    // Série mensal dos dados mundiais (saves antigos começam a registrar a partir de agora).
+    const last = s.world.stats?.at(-1)?.d;
+    if (last == null || this.day - last >= 28) { recordWorldStats(s, this.data, this.day); recordAnnals(s, this.data, this.day); }
     // O observador não governa: o país-fantasma nunca entra em crise.
     s.over = null; s.flags.needCapital = false; s.issues.pending = [];
     s.st.stability = 70; s.st.revoRisk = 5; s.st.coupRisk = 5; s.st.protest = 5; s.econ.treasury = Math.max(s.econ.treasury, 1);

@@ -139,7 +139,38 @@ Turnos: clique em **Próxima semana ▶** (ou Enter). O jogo mostra as notícias
 - **Classificações do governo** (`classifyReign` em `js/sim/legacy.js`): governo relâmpago (lembrado só pelo fim), governo genocida (legado assombroso), limpeza étnica, regime de terror, protetor das minorias, deposto pelo gabinete, cleptocracia, milagre econômico, governo da saúde pública e outras, que aparecem como rótulos na tela de legado e podem trocar o título da nota.
 - **Mais 96 questões** (`node tools/gen-more2.mjs` a partir de `tools/more2/*.mjs`): gabinete e ministros, saúde e saneamento, impostos e tarifas, povos e minorias, economia, tecnologia, meio ambiente, política e mundo. Novas condições: `sanitation`, `water`, `hygiene`, `lifeExp`, `hdi`, `taxMeasures`, `tariffs`, `taxLobby`, `minPers`, `minTension`, `minAmb`, `delegated`, `ministerLoyalty` e outras.
 
+## Planeta, anais e simulação em segundo plano
+
+- **Planeta** (`js/sim/planet.js`, `culture.js`): demografia (idade, natalidade, mortalidade, migração, urbanização), comércio por modelo gravitacional (guerras cortam rotas, sanções reduzem a um quinto e o comércio perdido derruba o PIB), clima e energia (CO₂, temperatura, desastres, energia limpa), religiões e idiomas.
+- **Observatório**: pular 1, 5 ou 10 anos; mapas de calor e de fluxos; feed de eventos clicável; câmera automática; marcos nos gráficos; livro de recordes; índice de superpotências; pontos de retorno ("e se?").
+- **Jogo clássico**: menu em seções recolhíveis, conquistas e linha do tempo exportável em imagem.
+- **Saves** (`js/ui/storage.js`): IndexedDB no site, arquivos no app desktop; saves antigos do `localStorage` são copiados. O Observatório simula num Web Worker (`js/sim/worker.js`).
+
+## Comandos
+
+`npm start` (servidor; use `/dev.html` para o código-fonte) · `npm test` · `npm run build` (site e `IronState.html`).
+
+## App desktop (Tauri)
+
+Precisa de Rust com o alvo MSVC, das ferramentas C++ da Microsoft e do WebView2.
+
+```powershell
+npm install
+rustup toolchain install stable-x86_64-pc-windows-msvc
+npm run installer
+```
+
+O alvo MSVC é escolhido só neste projeto (`src-tauri/rust-toolchain.toml`). Para trocar o ícone: edite `tools/make-icon.mjs`, rode-o e depois `npm run tauri icon src-tauri/app-icon.png`.
+
+O instalador sai em `src-tauri/target/release/bundle/nsis/`. `npm run desktop` abre o app em modo de desenvolvimento. Os saves ficam em `%APPDATA%\br.ironstate.jogo\saves`.
+
+## Publicação automática
+
+`.github/workflows/pages.yml` testa, gera e publica o site. Para usá-lo, em *Settings → Pages* escolha *GitHub Actions*; depois disso `index.html` e `assets/` podem sair do git (`git rm --cached`).
+
 ## Observatório: povos, crônicas e ferramentas
+
+- **Dados mundiais** (`js/sim/worldstats.js`, página *Dados mundiais*): população, PIB, per capita, militares, potências nucleares, pessoas em países em guerra, em democracias e em pobreza extrema; recortes por continente e regime, rankings, extremos, preços de commodities, série mensal e exportação em CSV. As séries longas afinam os pontos antigos em vez de descartar o começo. No Observatório o crescimento demográfico varia com a renda e a guerra.
 
 - **Povos pela composição real** (`js/sim/peoples.js`): os grupos de cada Estado vêm do território que ele controla hoje, não do país que deu nome a ele. Um Reino da Palestina criado por você tem palestinos como maioria e judeus como minoria; um Curdistão criado por você tira os curdos da lista de "povos sem Estado" (`holdsPeople` em `geopol.js` compara o nome do Estado com o do povo).
 - **Perseguições raras e condicionadas ao regime** (`weeklyWorldMinorities`): democracias liberais ficam no máximo em incidentes policiais; expulsões exigem regimes duros e pouca liberdade; genocídio exige regime ultranacionalista, de junta ou teocrático, pouca liberdade e crise, com no máximo um em curso e intervalo mínimo de ~3 anos.

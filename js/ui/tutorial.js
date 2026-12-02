@@ -23,6 +23,7 @@ function show(game) {
   const st = STEPS[idx]; if (!st) return;
   if (st.page) go(st.page);
   const target = st.sel.split(',').map(x => document.querySelector(x.trim())).find(Boolean);
+  if (target) target.hidden = false; // itens de seções fechadas do menu aparecem durante o tutorial
   target?.classList.add('tut-hi'); target?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
   box = document.createElement('div');
   box.className = 'tut-box';

@@ -1,6 +1,7 @@
 import { clamp, chance, rand, random } from './util.js';
 import { affinity, profileAxes } from './ideology.js';
 import { ideoRel } from './ideofam.js';
+import { applyBaseline } from './baseline2030.js';
 
 export const PLY = 'PLY';
 const INCOME = { '1. High income: OECD': 0, '2. High income: nonOECD': 1, '3. Upper middle income': 2, '4. Lower middle income': 3, '5. Low income': 4 };
@@ -29,6 +30,7 @@ export function prepareWorld(d, raw) {
   d.geo.cOf = {};
   for (const a3 in d.geo.byCountry) for (const pid of d.geo.byCountry[a3]) d.geo.cOf[pid] = a3;
   d.reg = raw.registry.entities;
+  applyBaseline(d.reg, Object.values(d.geo.prov));
   d.regions = raw.registry.regions;
   d.rel = new Map();
   for (const r of raw.relations.rel) {
@@ -328,14 +330,16 @@ export function defenseAllies(s, data, id) {
 }
 
 // ---------- Rodada semanal do mundo ----------
+// Progresso técnico global somado ao crescimento de cada país (mantém a economia mundial perto de 3% ao ano).
+export const WORLD_TREND = 1.8;
 export function weeklyWorld(s, data, ctx) {
   const W = s.world;
   for (const id in W.c) {
     const c = W.c[id];
     const war = W.wars.some(w => w.active && (w.a.includes(id) || w.b.includes(id)));
     const sancN = W.sanc ? Object.keys(W.sanc).filter(k => k.endsWith('>' + id)).length : 0;
-    c.gdp *= 1 + (c.growth - (war ? 3 : 0) - (s.partners[id]?.sanctionsOn ? 1.5 : 0) - Math.min(3, sancN * 0.5)) / 100 / 52;
-    c.pop *= 1 + 0.009 / 52;
+    c.gdp *= 1 + (c.growth + WORLD_TREND - (war ? 3 : 0) - (s.partners[id]?.sanctionsOn ? 1.5 : 0) - Math.min(2, sancN * 0.25)) / 100 / 52;
+    c.pop *= 1 + (c.ng ?? 0.009) / 52; // c.ng: nascimentos − mortes + migração (planet.js)
     c.stab = clamp(c.stab + ((war ? 45 : 62) - c.stab) * 0.02 + rand(-0.6, 0.6), 5, 95);
     const mi = entOf(s, data, id)?.profile?.milIntensity ?? 0.6;
     c.ready = clamp(c.ready + ((c.mobil ? 80 : 30 + mi * 15) - c.ready) * 0.03, 5, 95);
@@ -527,7 +531,7 @@ export function computeRankings(s, data, player) {
     const c = W.c[id], e = entOf(s, data, id);
     if (!e || c.dep || e.cat === 'disputed_area') continue;
     const area = provincesOf(s, data, id).reduce((a, p) => a + data.geo.prov[p].a, 0);
-    rows.push({ id, gdp: c.gdp, gdppc: c.gdp * 1e9 / Math.max(1, c.pop * 1e6), growth: c.growth, military: aiPower(c), authoritarian: 100 - (e.profile?.liberty ?? 50), liberty: e.profile?.liberty ?? 50, pop: c.pop,
+    rows.push({ id, gdp: c.gdp, gdppc: c.gdp * 1e9 / Math.max(1, c.pop * 1e6), growth: c.growth + WORLD_TREND, military: aiPower(c), authoritarian: 100 - (e.profile?.liberty ?? 50), liberty: e.profile?.liberty ?? 50, pop: c.pop,
       poverty: BY_INCOME.poverty[incomeIdx(e)] * (0.8 + hash(id) * 0.4), inequality: (INEQ[e.regions?.[0]] ?? 35) * (0.85 + hash(id + 'i') * 0.3), influence: Math.log10(c.gdp + 1) * 15 + aiPower(c) * 0.6 + orgCount(s, id) * 2,
       network: orgCount(s, id) + (data.ties[id] || 0) + Object.values(s.partners[id]?.pact ? [1] : []).length, area, approval: clamp(30 + c.stab * 0.45 + (hash(id + 'a') - 0.5) * 30, 5, 95), debt: c.debt * (0.6 + hash(id + 'd') * 0.8) });
   }

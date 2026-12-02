@@ -73,6 +73,8 @@ export function flagHTML(f, w = 60) {
     if (svg) return `<img class="flag-img" alt="" width="${w}" height="${Math.round(w * 0.75)}" src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}">`;
   }
   if (f?.hist && FLAGS.historical[f.hist]) return flagSVG(FLAGS.historical[f.hist].spec, w);
+  // Referência que não resolve (arquivo ainda não carregado ou chave inexistente): desenha a reserva em vez de recursar para sempre.
+  if (f?.iso || f?.hist || f?.reg) f = { ...f, iso: null, hist: null, reg: null };
   return flagSVG(f, w);
 }
 

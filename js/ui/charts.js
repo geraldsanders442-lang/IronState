@@ -10,6 +10,10 @@ function niceRange(min, max) {
   return { min: Math.floor(min / st) * st, max: Math.ceil(max / st) * st, step: st };
 }
 
+// Marcos (guerras, crises, intervenções) desenhados em todos os gráficos de tempo, quando alguém os fornece.
+let markerSource = null;
+export const setMarkers = fn => { markerSource = fn; };
+
 // series: [{name, color, data:[[x, y]]}]; x = dia do jogo
 export function mountLine(el, { series, height = 150, yFmt = v => num(v, 1), yMin, yMax, title }) {
   const W = 420, H = height, L = 42, R = 8, T = 8, B = 20;
@@ -24,6 +28,7 @@ export function mountLine(el, { series, height = 150, yFmt = v => num(v, 1), yMi
   for (let v = yr.min; v <= yr.max + 1e-9; v += yr.step) g += `<line class="gridl" x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}"/><text x="${L - 4}" y="${Y(v) + 3}" text-anchor="end">${esc(yFmt(v))}</text>`;
   const ticks = 4;
   for (let i = 0; i <= ticks; i++) { const xv = x0 + (x1 - x0) * i / ticks; g += `<text x="${X(xv)}" y="${H - 5}" text-anchor="${i === 0 ? 'start' : i === ticks ? 'end' : 'middle'}">${x1 - x0 < 200 ? fmtDate(Math.round(xv)).replace(/ \d{4}$/, '') : fmtDate(Math.round(xv)).replace(/^\d+ /, '')}</text>`; }
+  for (const m of markerSource?.() || []) if (m.x > x0 && m.x <= x1) g += `<g class="mark"><line x1="${X(m.x)}" x2="${X(m.x)}" y1="${T}" y2="${H - B}" stroke="${m.color}" stroke-width="1" stroke-dasharray="3 3" opacity="0.6"/><circle cx="${X(m.x)}" cy="${T + 2}" r="3" fill="${m.color}"/></g>`;
   const paths = series.map((s, i) => {
     const c = s.color || PALETTE[i % PALETTE.length];
     const d = s.data.map((p, j) => (j ? 'L' : 'M') + X(p[0]).toFixed(1) + ' ' + Y(p[1]).toFixed(1)).join('');
@@ -41,7 +46,8 @@ export function mountLine(el, { series, height = 150, yFmt = v => num(v, 1), yMi
       for (const p of s.data) if (Math.abs(p[0] - xv) < Math.abs(best[0] - xv)) best = p;
       return `<div><b style="color:${s.color || PALETTE[i % PALETTE.length]}">■</b> ${esc(s.name)}: <b>${esc(yFmt(best[1]))}</b></div>`;
     });
-    showTip(`<b>${fmtDate(Math.round(xv))}</b>${rows.join('')}`, e);
+    const near = (markerSource?.() || []).filter(m => Math.abs(X(m.x) - X(xv)) < 6 && m.x > x0 && m.x <= x1).slice(0, 3).map(m => `<div style="color:${m.color}">● ${esc(m.label)}</div>`);
+    showTip(`<b>${fmtDate(Math.round(xv))}</b>${rows.join('')}${near.join('')}`, e);
   });
   svg.querySelector('.hit').addEventListener('mouseleave', () => { hl.setAttribute('visibility', 'hidden'); hideTip(); });
 }

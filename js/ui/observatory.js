@@ -4,10 +4,8 @@
 // clássico não é alterado.
 import { $, esc, num, money, modal, toast, ICONS } from './dom.js';
 import { WorldMap } from './worldmap.js';
-import { entityFlag, flagHTML, mountFlagEditor, regionalFlags, historicalFlags, hasIsoFlag, defaultFlag } from './flag.js';
-import { pagedGrid } from './paginate.js';
+import { entityFlag } from './flag.js';
 import { tintOf } from './mapviews.js';
-import { TL_REGIONS, regionOf, frames as tlFrames, milestones as tlMilestones, focusBox } from '../sim/timelapse.js';
 import { mountLine, barsHTML, pieSVG, PALETTE } from './charts.js';
 import { fmtDate, dateOf, fmtMonth } from '../sim/util.js';
 import { PLY, ownerOf, aiPower, relAI, provincesOf, RANK_INFO } from '../sim/world.js';
@@ -16,15 +14,25 @@ import { leaderOf } from '../sim/worldlife.js';
 import { FAMILIES, POSTURES, famOf, postureOf, nationalismOf, ethnicIndex, compat, socialOf, ERAS } from '../sim/geopol.js';
 import { fmtK, warSummary } from '../sim/attrition.js';
 import { makeExtras } from './obs-extra.js';
+import { makeTimelapse } from './obs-timelapse.js';
+import { makeReport } from './obs-report.js';
+import { makeFlagEditor } from './obs-flag.js';
+import { advanceGame } from './simclient.js';
+import { makeFeatures, HEAT, FLOWS } from './obs-features.js';
+import { mountPlanet } from './pages-planet.js';
+import { setMarkers } from './charts.js';
+import { headlines as obsHeadlines } from '../sim/obsrun.js';
+import { mountWorldData, fmtPop, trend } from './pages-worlddata.js';
+import { worldSnapshot } from '../sim/worldstats.js';
 
 const SPEEDS = [[30, '1 mês / 30 s'], [15, '1 mês / 15 s'], [6, '1 mês / 6 s'], [2, 'Turbo (2 s)']];
-const MAPMODES = [['political', 'Político'], ['ideology', 'Ideologias'], ['posture', 'Política externa'], ['wars', 'Guerras'], ['alliances', 'Alianças'], ['ethnic', 'Etnias e tensões'], ['persec', 'Perseguições'], ['devast', 'Destruição e insurgência'], ['relations', 'Relações'], ['before', 'Mapa inicial']];
+const MAPMODES = [['political', 'Político'], ['ideology', 'Ideologias'], ['posture', 'Política externa'], ['wars', 'Guerras'], ['alliances', 'Alianças'], ['ethnic', 'Etnias e tensões'], ['persec', 'Perseguições'], ['devast', 'Destruição e insurgência'], ['relations', 'Relações'], ['before', 'Mapa inicial'], ...Object.entries(HEAT).map(([k, h]) => [k, h.name]), ...Object.entries(FLOWS)];
 const PCOL = { isolationist: '#8d99ae', neutral: '#cfd8c4', aligned: '#7fb3d5', interventionist: '#e59866', expansionist: '#b03a2e' };
 const ALC = ['#2e86ab', '#e4572e', '#76b041', '#9b5de5', '#f4a259', '#17bebb', '#bc4b51', '#5b8e7d', '#f15bb5', '#ffc914', '#8d6a9f', '#3d5a80'];
 const NAV = [
-  ['Observatório', [['painel', 'Painel', 'overview'], ['mapa', 'Mapa-múndi', 'map'], ['jornal', 'Jornal', 'reports'], ['graficos', 'Gráficos e dados', 'stats'], ['ano', 'Ano em revista', 'reports'], ['corrida', 'Corrida de rankings', 'rankings']]],
+  ['Observatório', [['painel', 'Painel', 'overview'], ['mapa', 'Mapa-múndi', 'map'], ['jornal', 'Jornal', 'reports'], ['dados', 'Dados mundiais', 'stats'], ['graficos', 'Gráficos', 'analysis'], ['ano', 'Ano em revista', 'reports'], ['corrida', 'Corrida de rankings', 'rankings'], ['eventos', 'Feed de eventos', 'reports'], ['planeta', 'Planeta', 'map'], ['potencias', 'Superpotências', 'rankings'], ['recordes', 'Livro de recordes', 'encyclopedia']]],
   ['Mundo', [['paises', 'Países', 'encyclopedia'], ['guerras', 'Guerras', 'military'], ['diplomacia', 'Diplomacia e alianças', 'diplomacy'], ['ideologias', 'Ideologias', 'politics'], ['etnias', 'Etnias e tensões', 'regions'], ['rankings', 'Rankings', 'rankings'], ['acompanhar', 'Acompanhar países', 'politics'], ['duelo', 'Comparar países', 'analysis']]],
-  ['Laboratório', [['relatorio', 'Relatório do experimento', 'reports'], ['lab', 'Regras e intervenções', 'research'], ['comparar', 'Antes × depois', 'analysis'], ['config', 'Configurações', 'options']]],
+  ['Laboratório', [['relatorio', 'Relatório do experimento', 'reports'], ['lab', 'Regras e intervenções', 'research'], ['comparar', 'Antes × depois', 'analysis'], ['tempo', 'Voltar no tempo', 'research'], ['config', 'Configurações', 'options']]],
 ];
 const mix = (hex, f) => { const n = parseInt(String(hex || '#cccccc').slice(1), 16); return '#' + [n >> 16, (n >> 8) & 255, n & 255].map(v => Math.round(v + (255 - v) * f).toString(16).padStart(2, '0')).join(''); };
 const DEF_CFG = { speed: 30, pauseWar: false, pauseState: true, pauseRegime: false, paperMonthly: false, ticker: true, mapMode: 'political', labels: true };
@@ -32,14 +40,19 @@ const DEF_CFG = { speed: 30, pauseWar: false, pauseState: true, pauseRegime: fal
 export function mountObservatory(game, { onExit }) {
   const S = () => game.s, D = () => game.data, W = () => game.s.world;
   const cfg = () => (W().obsCfg ||= { ...DEF_CFG });
-  const O = { page: 'painel', arg: null, playing: false, elapsed: 0, busy: false, sel: null, mode: cfg().mapMode, sort: ['gdp', -1], filt: { q: '', cont: '', fam: '', post: '' } };
+  const O = { rankAll: false, page: 'painel', arg: null, playing: false, elapsed: 0, busy: false, sel: null, mode: cfg().mapMode, sort: ['gdp', -1], filt: { q: '', cont: '', fam: '', post: '' } };
   const nm = id => id === PLY ? 'Observatório' : entName(S(), D(), id);
   const ent = id => S().world.ents?.[id] || D().reg[id];
   const fl = (id, w = 16) => entityFlag(ent(id), w, D().reg);
   const alive = () => Object.keys(W().c).filter(id => !W().c[id].dep);
   let map = null, mapEl = null, timer = null;
-  const X = { S, D, W, nm, fl, alive, O, go: p => go(p), game };
+  const X = { S, D, W, nm, fl, alive, O, go: p => go(p), game, reload: () => { map = null; mapEl = null; refresh(); } };
   const extra = makeExtras(X);
+  const feat = makeFeatures(X);
+  const mountTimelapse = makeTimelapse({ D, W, nm, O, game, stopClock: () => setPlaying(false) });
+  const { reportPage, exportReport } = makeReport({ S, D, W, nm, fl, alive, O, game, go: p => go(p), worldName: () => worldName() });
+  const openFlagEditor = makeFlagEditor({ D, W, nm, ent, game, refresh: () => refresh() });
+  setMarkers(() => feat.markers());
   game.on('chron', (ids, text, type) => extra.onChron(ids, text, type));
 
   // ---------- Barra superior, ticker e menu (classes do modo clássico) ----------
@@ -53,15 +66,17 @@ export function mountObservatory(game, { onExit }) {
     if (W().crisis) chips.push(['CRISE GLOBAL', '']);
     if ((M.tension ?? 0) > 70) chips.push(['TENSÃO EXTREMA', '']); else if ((M.tension ?? 0) > 50) chips.push(['Tensão alta', 'warn']);
     if ((M.chaos ?? 0) > 70) chips.push(['MUNDO EM CAOS', '']);
+    const N = worldSnapshot(s, D());
     const k = (lab, v, tip, col) => `<div class="kpi" data-tip="${esc(tip)}">${lab}<b${col ? ` style="color:${col}"` : ''}>${v}</b></div>`;
     $('#topbar').innerHTML = `<button class="hamb" data-hamb aria-label="Menu">☰</button>
       <div class="nation"><span class="obs-eye">◉</span><div><div class="nm">Observatório</div><div class="sub">${esc(worldName())} · ${months} mês(es) de observação</div></div></div>
       <div class="clock"><div style="min-width:150px"><div class="date">${fmtDate(d, true)}</div><div class="next">Semana ${game.week + 1}${O.playing ? ' · avançando' : ' · pausado'}</div><div class="cd"><i data-prog style="width:${O.playing ? Math.min(100, O.elapsed / cfg().speed * 100) : 0}%"></i></div></div>
         <button class="endturn" data-oplay data-tip="Avanço rápido (barra de espaço)">${O.playing ? '❚❚ Pausar' : '▶ Avançar'}</button>
         <select data-ospeed>${SPEEDS.map(([v, n]) => `<option value="${v}" ${cfg().speed === v ? 'selected' : ''}>${n}</option>`).join('')}</select>
-        <button data-ostep="week" data-tip="Avança uma semana (Enter)">+1 sem.</button><button data-ostep="month" data-tip="Avança um mês">+1 mês</button></div>
+        <button data-ostep="week" data-tip="Avança uma semana (Enter)">+1 sem.</button><button data-ostep="month" data-tip="Avança um mês">+1 mês</button>
+        <select data-oskip data-tip="Simula vários anos de uma vez"><option value="">Pular…</option><option value="12">1 ano</option><option value="60">5 anos</option><option value="120">10 anos</option></select></div>
       <div class="alerts">${chips.map(([t, c]) => c === 'era' ? t : `<span class="alert-chip ${c}">${t}</span>`).join(' ')}</div>
-      <div class="kpis">${k('Caos mundial', num(M.chaos, 0), 'Guerras, golpes, secessões e crises recentes', M.chaos > 60 ? '#ff9b8f' : M.chaos > 35 ? '#ffe08a' : '#9be3a5')}${k('Tensão', num(M.tension, 0), 'Risco de guerra entre as potências', M.tension > 60 ? '#ff9b8f' : M.tension > 35 ? '#ffe08a' : '#9be3a5')}${k('Guerras', M.wars ?? 0, 'Conflitos ativos')}${k('Polarização', num(M.polarization, 0), 'Pares de potências ideologicamente hostis')}${k('Democracias', num(M.democracy, 0) + '%', 'Países liberais ou social-democratas')}${k('IDH mundial', num(M.hdi, 3), 'Índice de desenvolvimento humano médio (ponderado pela população)')}${k('Pobreza', num(M.poverty, 1) + '%', 'Pobreza extrema estimada no mundo')}${k('Países', M.countries ?? 0, 'Estados soberanos existentes')}</div>`;
+      <div class="kpis">${k('População', fmtPop(N.pop), 'População mundial (veja Dados mundiais)')}${k('PIB mundial', money(N.gdp, 'US$'), 'Soma do PIB de todos os países e territórios')}${k('Caos mundial', num(M.chaos, 0), 'Guerras, golpes, secessões e crises recentes', M.chaos > 60 ? '#ff9b8f' : M.chaos > 35 ? '#ffe08a' : '#9be3a5')}${k('Tensão', num(M.tension, 0), 'Risco de guerra entre as potências', M.tension > 60 ? '#ff9b8f' : M.tension > 35 ? '#ffe08a' : '#9be3a5')}${k('Guerras', M.wars ?? 0, 'Conflitos ativos')}${k('Polarização', num(M.polarization, 0), 'Pares de potências ideologicamente hostis')}${k('Democracias', num(M.democracy, 0) + '%', 'Países liberais ou social-democratas')}${k('IDH mundial', num(M.hdi, 3), 'Índice de desenvolvimento humano médio (ponderado pela população)')}${k('Pobreza', num(M.poverty, 1) + '%', 'Pobreza extrema estimada no mundo')}${k('Países', M.countries ?? 0, 'Estados soberanos existentes')}</div>`;
   }
   const worldName = () => S().world.cwdef?.name || D().worldScenarios?.find(x => x.id === S().world.wscn)?.name || 'Mundo real';
   function renderTicker() {
@@ -87,8 +102,7 @@ export function mountObservatory(game, { onExit }) {
   }
 
   // ---------- Notícias ----------
-  const TYPE_W = { war: 4, bad: 3, good: 2, warn: 2, info: 1 };
-  const headlines = (days = 31, n = 12) => { const d = game.day; return S().log.filter(l => l.day > d - days && l.type !== 'decision' && !/^\[Laboratório\]/.test(l.text)).map((l, i) => ({ ...l, w: (TYPE_W[l.type] || 1) * 10 - i * 0.05 + (/Guerra!|GOLPE|REVOLUÇÃO|independência|anexa|Nasce a|esmaga/.test(l.text) ? 15 : 0) })).sort((a, b) => b.w - a.w).slice(0, n); };
+  const headlines = (days = 31, n = 12) => obsHeadlines(game, days, n);
 
   // ---------- Mapa ----------
   function colorFn() {
@@ -100,6 +114,8 @@ export function mountObservatory(game, { onExit }) {
     const before = Wd.obsStart?.owner || {};
     return (pid, own) => {
       if (own === PLY) return '#d8d8d0';
+      if (HEAT[mode]) return own === O.sel ? '#ffd54a' : feat.heatColor(mode, own);
+      if (FLOWS[mode]) return own === O.sel ? '#ffd54a' : '#e9e6dc';
       if (mode === 'before') { const o = before[pid] || data.geo.prov[pid].a3; return O.sel && o === O.sel ? '#ffd54a' : tintOf(o); }
       if (O.sel && own === O.sel && mode !== 'relations' && mode !== 'devast') return '#ffd54a';
       const e = ent(own);
@@ -121,7 +137,8 @@ export function mountObservatory(game, { onExit }) {
   const arc = (a, b, st) => { if (!a || !b) return ''; const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2 - Math.min(80, Math.hypot(a[0] - b[0], a[1] - b[1]) * 0.25); return `<path d="M${a[0]} ${a[1]}Q${mx} ${my} ${b[0]} ${b[1]}" fill="none" ${st} pointer-events="none"/>`; };
   function overlay() {
     const Wd = W(); let out = '';
-    if (O.mode !== 'before') for (const w of Wd.wars.filter(x => x.active)) out += arc(capXY(w.a[0]), capXY(w.b[0]), 'stroke="#8a1c1c" stroke-width="2" stroke-dasharray="5 3" vector-effect="non-scaling-stroke"');
+    if (FLOWS[O.mode]) out += feat.flowOverlay(O.mode, capXY, arc);
+    else if (O.mode !== 'before') for (const w of Wd.wars.filter(x => x.active)) out += arc(capXY(w.a[0]), capXY(w.b[0]), 'stroke="#8a1c1c" stroke-width="2" stroke-dasharray="5 3" vector-effect="non-scaling-stroke"');
     if (O.sel) { const c = capXY(O.sel); if (c) out += `<g pointer-events="none" data-sx="${c[0]}" data-sy="${c[1]}"><circle r="6" fill="#fff" stroke="#1d2b45" stroke-width="2"/><circle r="2.5" fill="#1d2b45"/></g>`; }
     return out;
   }
@@ -154,7 +171,7 @@ export function mountObservatory(game, { onExit }) {
   }
   function redrawMap() { if (!map) return; map.o.color = colorFn(); map.o.labels = cfg().labels; map.recolor(); map.setOverlay(overlay()); const lg = $('[data-olegend]'); if (lg) lg.innerHTML = legendHTML(); }
   function legendHTML() {
-    const L = O.mode === 'ideology' ? Object.entries(FAMILIES).map(([k, f]) => [f.color, `${f.name} (${W().meters?.fams?.[k] || 0})`])
+    const L = feat.legend(O.mode) ? feat.legend(O.mode) : O.mode === 'ideology' ? Object.entries(FAMILIES).map(([k, f]) => [f.color, `${f.name} (${W().meters?.fams?.[k] || 0})`])
       : O.mode === 'posture' ? Object.entries(POSTURES).map(([k, p]) => [PCOL[k], p.name])
       : O.mode === 'wars' ? [['#b8342a', 'Atacantes'], ['#d98c2b', 'Defensores'], ['#e6e1cf', 'Em paz']]
       : O.mode === 'persec' ? [['#f1d98a', 'Batidas policiais'], ['#eaa04a', 'Pogroms'], ['#c8502e', 'Expulsões em massa'], ['#5b0f0f', 'Genocídio'], ['#e6e1cf', 'Sem perseguição']]
@@ -179,67 +196,18 @@ export function mountObservatory(game, { onExit }) {
   }
 
   // ---------- Páginas ----------
-  // ---------- Time lapse regional ----------
-  // Reconstrói o mapa a partir do registro de mudanças de dono; só a região escolhida fica em foco, e cada quadro só recolore.
-  function mountTimelapse(box) {
-    const data = D(), Wd = W(), st = Wd.obsStart; if (!box || !st) return;
-    const T = (O.tl ||= { region: 'europe', k: 0, playing: false, speed: 1 });
-    T.playing = false;
-    const histName = id => Wd.c[id] ? nm(id) : st.names?.[id] || Wd.ents?.[id]?.name || data.reg[id]?.name || id;
-    const before = pid => st.owner[pid] || data.geo.prov[pid].a3;
-    const R = regionOf(data, T.region), F = tlFrames(Wd, game.day, 150), ev = tlMilestones(Wd, data, R, st.day), c = Wd.tl?.c || [];
-    box.innerHTML = `<div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap"><h3 style="margin:0">Time lapse</h3>
-      <div class="row" style="gap:6px;flex-wrap:wrap"><select data-tlreg>${Object.entries(TL_REGIONS).map(([k, r]) => `<option value="${k}" ${k === T.region ? 'selected' : ''}>${esc(r.name)} — time lapse</option>`).join('')}</select>
-        <select data-tlmode>${[['terr', 'Fronteiras'], ['fam', 'Ideologias'], ['war', 'Guerras'], ['stab', 'Estabilidade'], ['pc', 'Renda per capita']].map(([k, n]) => `<option value="${k}" ${k === (T.mode || 'terr') ? 'selected' : ''}>${n}</option>`).join('')}</select>
-        <button class="primary small" data-tlplay>▶ Reproduzir</button><button class="small" data-tlstop>⏮ Início</button>
-        <select data-tlspeed>${[[0.5, 'Lento'], [1, 'Normal'], [2, 'Rápido'], [4, 'Muito rápido']].map(([v, n]) => `<option value="${v}" ${v === T.speed ? 'selected' : ''}>${n}</option>`).join('')}</select></div></div>
-      <div class="row" style="gap:8px;margin:6px 0;flex-wrap:nowrap"><b data-tlclock style="min-width:150px"></b><input type="range" data-tlslide min="0" max="${F.length - 1}" value="${Math.min(T.k, F.length - 1)}" style="flex:1"><span class="small muted" data-tlcount></span></div>
-      <div class="grid" style="grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)"><div data-tlmap class="obs-cmpmap" style="min-height:300px"></div>
-        <div><div class="small"><b>Marcos em ${esc(R.name)}</b></div><div class="log-list" data-tlev style="max-height:300px">${ev.length ? ev.slice(0, 60).map(e => `<div data-tlgo="${e.day}" style="cursor:pointer"><span class="muted small">${fmtDate(e.day)}</span> ${e.kind === 'war' ? '⚔' : e.kind === 'state' ? '⚑' : '◆'} ${esc(e.text)}</div>`).join('') : '<span class="muted small">Nenhum marco registrado ainda.</span>'}</div></div></div>
-      <div class="small muted" style="margin-top:4px">${(Wd.tl?.c.length || 0) / 3} mudanças de fronteira registradas desde o início da observação. Cada quadro só recolore o mapa — nada pesado é guardado.</div>`;
-    const own = {}; let applied = 0;
-    const ownerAt = pid => own[pid] ?? before(pid);
-    const mapBox = box.querySelector('[data-tlmap]');
-    const Hc = Wd.obsHist?.c || {}, FK = Object.keys(FAMILIES);
-    const rowAt = (id, day) => { const a = Hc[id]; if (!a) return null; let r = null; for (const x of a) { if (x[0] <= day) r = x; else break; } return r || a[0]; };
-    const heat = (v, lo, hi) => { const t = Math.max(0, Math.min(1, (v - lo) / (hi - lo))); const c = [[192, 57, 43], [233, 196, 106], [46, 139, 62]]; const [p, q] = t < 0.5 ? [c[0], c[1]] : [c[1], c[2]], u = t < 0.5 ? t * 2 : (t - 0.5) * 2; return `rgb(${p.map((x, i) => Math.round(x + (q[i] - x) * u)).join(',')})`; };
-    let curDay = st.day;
-    const colorAt = (pid, o) => {
-      if (o === PLY) return '#d8d8d0'; const mode = T.mode || 'terr'; if (mode === 'terr') return tintOf(o);
-      const r = rowAt(o, curDay); if (!r) return '#e6e1cf';
-      if (mode === 'fam') return FAMILIES[FK[r[8]]]?.color || '#e6e1cf';
-      if (mode === 'war') return r[9] ? '#b8342a' : '#e6e1cf';
-      if (mode === 'stab') return heat(r[2], 20, 80);
-      return heat(Math.log10(Math.max(100, r[1] * 1000 / Math.max(0.01, r[4]))), 2.6, 4.7);
-    };
-    const wm = new WorldMap(mapBox, data.geo, { owner: ownerAt, color: colorAt, labels: true, search: false, labelOf: id => id === PLY ? '' : histName(id), tip: (pid, o) => `<b>${esc(histName(o))}</b><br>${esc(data.geo.prov[pid].n)}` });
-    const slide = box.querySelector('[data-tlslide]'), clock = box.querySelector('[data-tlclock]'), count = box.querySelector('[data-tlcount]');
-    function show(k, force) {
-      k = Math.max(0, Math.min(F.length - 1, k));
-      if (k < T.k || force) { for (const p in own) delete own[p]; applied = 0; }
-      const upto = F[k].upto; let changed = false;
-      for (; applied < upto; applied += 3) { own[Wd.tl.P[c[applied + 1]]] = Wd.tl.O[c[applied + 2]]; changed = true; }
-      T.k = k; slide.value = k; clock.textContent = fmtDate(F[k].day, true); curDay = F[k].day;
-      if (changed || force || (T.mode && T.mode !== 'terr')) { wm.recolor(); const set = new Set(R.pids.map(ownerAt)); count.textContent = `${set.size} Estados na região`; }
-    }
-    requestAnimationFrame(() => { const fb = R.ids && focusBox(data, R.pids); if (fb) wm.zoomToBox(fb, 0.15); show(T.k, true); });
-    let timer = null;
-    const stop = () => { T.playing = false; clearInterval(timer); timer = null; const pb = box.querySelector('[data-tlplay]'); if (pb) pb.textContent = '▶ Reproduzir'; };
-    const play = () => {
-      if (T.k >= F.length - 1) show(0, true);
-      T.playing = true; setPlaying(false); box.querySelector('[data-tlplay]').textContent = '⏸ Pausar';
-      timer = setInterval(() => { if (!box.isConnected) return stop(); if (T.k >= F.length - 1) return stop(); show(T.k + 1); }, 1000 / (6 * T.speed));
-    };
-    box.querySelector('[data-tlplay]').onclick = () => T.playing ? stop() : play();
-    box.querySelector('[data-tlstop]').onclick = () => { stop(); show(0, true); };
-    slide.oninput = () => { stop(); show(+slide.value); };
-    box.querySelector('[data-tlmode]').onchange = e => { T.mode = e.target.value; show(T.k, true); };
-    box.querySelector('[data-tlspeed]').onchange = e => { T.speed = +e.target.value; if (T.playing) { stop(); play(); } };
-    box.querySelector('[data-tlreg]').onchange = e => { stop(); T.region = e.target.value; T.k = 0; mountTimelapse(box); };
-    box.onclick = e => { const g = e.target.closest('[data-tlgo]'); if (!g) return; stop(); const d = +g.dataset.tlgo; show(Math.max(0, F.findIndex(f => f.day >= d)), true); };
+  function worldStrip() {
+    const N = worldSnapshot(S(), D()), H = W().stats || [];
+    const item = (name, value, key, now) => { const t = key && H.length > 1 ? trend(H, key, now) : null; return `<div style="text-align:center;flex:1;min-width:120px"><b style="font-size:17px">${value}</b><div class="small muted">${name}${t ? ` · ${t.total > 0 ? '+' : ''}${num(t.total, 1)}%` : ''}</div></div>`; };
+    return `<div class="panel tight" data-ogo="dados" style="cursor:pointer" data-tip="Abrir os dados mundiais"><div class="row" style="gap:8px;flex-wrap:wrap">${item('população mundial', fmtPop(N.pop), 'pop', N.pop)}${item('PIB mundial', money(N.gdp, 'US$'), 'gdp', N.gdp)}${item('per capita', 'US$ ' + num(N.gdppc, 0))}${item('militares', fmtK(N.troops), 'troops', N.troops)}${item('vivem em país em guerra', fmtPop(N.warPop))}${item('potências nucleares', N.nuclear)}</div></div>`;
   }
-
   const PAGES = {
+    eventos(el) { feat.pageEvents(el); },
+    recordes(el) { feat.pageRecords(el); },
+    potencias(el) { feat.pagePower(el); },
+    tempo(el) { feat.pageTime(el); },
+    planeta(el) { mountPlanet(el, { s: S(), data: D(), nm, fl, focus: O.sel, tab: O.planetTab, onTab: t => { O.planetTab = t; } }); },
+    dados(el) { mountWorldData(el, X); },
     ano(el) { extra.pageYear(el); },
     corrida(el) { extra.pageRace(el); },
     acompanhar(el) { extra.pageWatch(el); },
@@ -247,17 +215,19 @@ export function mountObservatory(game, { onExit }) {
     duelo(el) { extra.pageDuel(el); },
     painel(el) {
       const s = S(), Wd = W(), M = Wd.meters || {}, H = headlines(31, 9), wars = Wd.wars.filter(w => w.active);
-      const status = M.wars >= 8 || M.tension > 75 ? ['Mundo em guerra', 'c-bad'] : M.wars >= 3 || M.tension > 55 ? ['Tenso', 'c-warn'] : ['Estável', 'c-good'];
+      const status = M.wars >= 8 ? ['Mundo em guerra', 'c-bad'] : M.tension > 75 ? ['À beira da guerra', 'c-bad'] : M.wars >= 3 || M.tension > 55 ? ['Tenso', 'c-warn'] : ['Estável', 'c-good'];
       const meter = (lab, v, col, hint) => `<div class="row" style="gap:8px;margin:4px 0;flex-wrap:nowrap"><span style="width:150px" data-tip="${esc(hint)}">${lab}</span><div class="bar" style="flex:1;height:12px"><i style="width:${Math.min(100, v || 0)}%;background:${col}"></i></div><b style="width:36px;text-align:right">${num(v, 0)}</b></div>`;
       el.innerHTML = `<div class="panel banner"><span class="obs-eye" style="font-size:54px;color:#c9a227">◉</span><div style="flex:1"><div class="title">${esc(worldName())}</div><div class="motto">"Ver o mundo agir sozinho"</div>
           <div class="small" style="margin-top:4px">Observando desde <b>${fmtDate(Wd.obsStart?.day || 0, true)}</b> · ${M.countries} países · ${M.alliances} alianças · ${M.newStates} Estados novos · caos da IA ${Wd.lab?.chaos ?? 35}/100</div></div>
           <div class="right small"><div><b>${fmtDate(game.day, true)}</b></div><div>Semana ${game.week + 1}</div><div style="margin-top:4px">Situação: <b class="${status[1]}">${status[0]}</b></div></div></div>
+        ${worldStrip()}
         ${M.era ? `<div class="panel tight" style="border-left:6px solid ${M.era.color}"><b>Classificação do mundo: <span style="color:${M.era.color}">${esc(M.era.name)}</span></b> — <span class="small">${esc(M.era.desc)}</span> <a href="#" data-ogo="relatorio" class="small">ver relatório</a></div>` : ''}
         <div class="grid" style="grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)">
           <div class="panel tight"><div class="row small" style="justify-content:space-between;margin-bottom:4px"><b>Mapa-múndi</b>${modeSeg()}</div><div data-omap class="obs-map-dash"></div><div class="obs-legend2" data-olegend></div></div>
           <div><div class="panel"><h3>Medidores do mundo</h3>${meter('Caos mundial', M.chaos, '#c0392b', 'Guerras, golpes, secessões e crises recentes')}${meter('Tensão', M.tension, '#e67e22', 'Risco de guerra entre potências')}${meter('Polarização ideológica', M.polarization, '#8e44ad', 'Pares de potências ideologicamente hostis')}${meter('Nacionalismo', M.nationalism, '#34495e', 'Média ponderada pela população')}${meter('Democracias (%)', M.democracy, '#2f6db5', 'Países liberais ou social-democratas')}${meter('IDH mundial (×100)', (M.hdi || 0) * 100, '#1e8449', 'Desenvolvimento humano médio estimado')}${meter('Pobreza extrema (%)', M.poverty, '#7e5109', 'Parcela estimada da população mundial na pobreza extrema')}${meter('Liberdade média', M.freedom, '#17a589', 'Liberdades civis médias, ponderadas pela população')}${meter('Destruição (×10)', (M.destruction || 0) * 10, '#641e16', 'Parcela da população mundial vivendo em áreas destruídas pela guerra (em %, ×10)')}
               <div class="small" style="margin-top:6px;border-top:1px solid #0001;padding-top:4px">☠ <b>${fmtK(M.dead || 0)}</b> mortos em guerras (${fmtK(M.milDead || 0)} soldados · ${fmtK(M.civDead || 0)} civis) · 🏚 <b>${fmtK(M.refugees || 0)}</b> refugiados · ✊ ${M.insurg || 0} focos de insurgência · ${M.revolts || 0} levantes</div></div>
-            <div class="panel"><h3>Selecionado</h3><div data-oselbox></div></div></div></div>
+            <div class="panel"><h3>Selecionado</h3><div data-oselbox></div></div>
+            <div class="panel"><div class="row" style="justify-content:space-between"><h3 style="margin:0">Eventos</h3><label class="small"><input type="checkbox" data-ocfg="autoCam" ${cfg().autoCam ? 'checked' : ''}> câmera automática</label></div><div class="log-list" style="max-height:230px">${feat.feedHTML(14)}</div></div></div></div>
         <div class="grid g3">
           <div class="panel"><h3>Manchetes do mês</h3>${H.length ? `<div class="obs-lead-l">${esc(H[0].text)}</div>` + H.slice(1).map(l => `<div class="obs-n obs-${l.type}"><small>${fmtDate(l.day)}</small> ${esc(l.text)}</div>`).join('') : '<p class="muted small">Nada ainda — avance o tempo.</p>'}<button class="small" data-ogo="jornal" style="margin-top:6px">Abrir o jornal</button></div>
           <div class="panel"><h3>Conflitos ativos (${wars.length})</h3>${warsMini(wars.slice(0, 8))}<button class="small" data-ogo="guerras" style="margin-top:6px">Todas as guerras</button></div>
@@ -269,7 +239,7 @@ export function mountObservatory(game, { onExit }) {
       mountLine(el.querySelector('[data-och="wars"]'), { title: 'Guerras ativas', series: [{ name: 'Guerras', color: '#7a1d12', data: MH.map(r => [r[0], r[3]]) }], height: 130, yMin: 0, yFmt: v => num(v, 0) });
     },
     mapa(el) {
-      el.innerHTML = `<h2>Mapa-múndi</h2><div class="panel tight"><div class="row" style="justify-content:space-between;gap:6px;flex-wrap:wrap">${modeSeg()}<label class="small"><input type="checkbox" data-ocfg="labels" ${cfg().labels ? 'checked' : ''}> nomes dos países</label></div></div>
+      el.innerHTML = `<h2>Mapa-múndi</h2><div class="panel tight"><div class="row" style="justify-content:space-between;gap:6px;flex-wrap:wrap">${modeSeg()}<label class="small"><input type="checkbox" data-ocfg="labels" ${cfg().labels ? 'checked' : ''}> nomes dos países</label> <label class="small"><input type="checkbox" data-ocfg="autoCam" ${cfg().autoCam ? 'checked' : ''}> câmera automática</label></div></div>
         <div class="grid" style="grid-template-columns:minmax(0,3fr) minmax(260px,1fr)"><div class="panel tight"><div data-omap class="obs-map-big"></div><div class="obs-legend2" data-olegend></div></div><div class="panel"><h3>País selecionado</h3><div data-oselbox></div></div></div>`;
       mountMap(el.querySelector('[data-omap]')); showSel();
     },
@@ -418,8 +388,8 @@ export function mountObservatory(game, { onExit }) {
       const R = W().rankings || {};
       const fmt = (k, v) => k === 'gdp' ? money(v, 'US$') : k === 'pop' ? num(v, 1) + ' mi' : k === 'area' ? num(v / 1000, 0) + ' mil km²' : k === 'gdppc' ? num(v, 0) : num(v, 1);
       const row = (k, id, v, i) => `<tr data-ogo="pais:${id}" style="cursor:pointer"><td>${i + 1}</td><td>${fl(id, 16)} ${esc(nm(id))}</td><td class="num">${fmt(k, v)}</td></tr>`;
-      el.innerHTML = `<h2>Rankings mundiais</h2><div class="muted small" style="margin-bottom:8px">Atualizados todo mês.</div>
-        <div class="grid g3">${Object.entries(RANK_INFO).map(([k, info]) => { const r = R[k]; if (!r) return ''; const all = r.all || r.top; return `<div class="panel"><h3>${esc(info[0])}</h3><div class="rank-scroll"><table class="data rank-table">${all.map(([id, v], i) => row(k, id, v, i)).join('')}</table></div></div>`; }).join('') || '<p class="muted">Os rankings aparecem depois do primeiro mês.</p>'}</div>`;
+      el.innerHTML = `<h2>Rankings mundiais</h2><div class="row small muted" style="margin-bottom:8px;gap:8px">Atualizados todo mês. <button class="small" data-orankall>${O.rankAll ? 'Mostrar só os 25 primeiros' : 'Mostrar todos os países'}</button></div>
+        <div class="grid g3">${Object.entries(RANK_INFO).map(([k, info]) => { const r = R[k]; if (!r) return ''; const full = r.all || r.top, all = O.rankAll ? full : full.slice(0, 25); return `<div class="panel"><h3>${esc(info[0])}</h3><div class="rank-scroll"><table class="data rank-table">${all.map(([id, v], i) => row(k, id, v, i)).join('')}</table></div></div>`; }).join('') || '<p class="muted">Os rankings aparecem depois do primeiro mês.</p>'}</div>`;
     },
     lab(el) {
       const Wd = W(), L = Wd.lab || {}, ids = alive().sort((a, b) => nm(a).localeCompare(nm(b), 'pt'));
@@ -486,96 +456,6 @@ export function mountObservatory(game, { onExit }) {
   }
   const warsMini = ws => ws.map(w => { const f = Math.max(-100, Math.min(100, w.front || 0)); return `<div class="obs-war" data-ogo="pais:${w.a[0]}"><div class="row small" style="justify-content:space-between;flex-wrap:nowrap">${fl(w.a[0], 16)} <span>${esc(nm(w.a[0]))}${w.a.length > 1 ? ` +${w.a.length - 1}` : ''}</span><span class="muted">×</span><span>${esc(nm(w.b[0]))}${w.b.length > 1 ? ` +${w.b.length - 1}` : ''}</span> ${fl(w.b[0], 16)}</div><div class="obs-front"><i style="left:${50 + f / 2}%"></i></div></div>`; }).join('') || '<p class="small muted">Paz no mundo — por enquanto.</p>';
 
-  // ---------- Relatório do experimento ----------
-  function reportPage(el) {
-    const s = S(), data = D(), Wd = W(), M = Wd.meters || {}, st = Wd.obsStart || { day: 0, countries: [], gdp: [], owner: {}, names: {} };
-    const al = alive(), gone = st.countries.filter(id => !Wd.c[id]), born = al.filter(id => !st.countries.includes(id));
-    const name = id => Wd.c[id] ? nm(id) : st.names?.[id] || data.reg[id]?.name || id;
-    const allWars = Wd.wars.filter(w => w.since != null);
-    const months = Math.max(0, Math.round((game.day - st.day) / 30.4));
-    const regimes = (Wd.regimeLog || []).filter(r => r.kind !== 'election');
-    const MH = Wd.meterHist || [], first = MH.find(r => r[7] != null) || [];
-    const cntB = {}, cntN = {};
-    for (const pid in data.geo.prov) { const b = st.owner?.[pid] || data.geo.prov[pid].a3, n = ownerOf(s, data, pid); cntB[b] = (cntB[b] || 0) + 1; cntN[n] = (cntN[n] || 0) + 1; }
-    const delta = al.map(id => [id, (cntN[id] || 0) - (cntB[id] || 0)]).filter(x => x[1]).sort((a, b) => b[1] - a[1]);
-    const nowTop = [...al].sort((a, b) => Wd.c[b].gdp - Wd.c[a].gdp).slice(0, 10);
-    const dur = w => Math.max(1, Math.round(((w.active ? game.day : (w.ended ?? w.endDay ?? game.day)) - (w.since || 0)) / 7));
-    const res = w => w.active ? '<span class="tag red">em curso</span>' : w.exhausted ? 'paz por exaustão' : (w.front || 0) > 30 ? 'vitória atacante' : (w.front || 0) < -30 ? 'vitória defensora' : 'cessar-fogo';
-    const stat = (n, v, d) => `<div class="panel tight" style="text-align:center"><div style="font-size:24px;font-weight:bold">${v}</div><div class="small">${n}</div>${d ? `<div class="small muted">${d}</div>` : ''}</div>`;
-    const ch = (a, b, dig = 0, suf = '') => b == null || a == null || !Number.isFinite(a) ? '' : `início ${num(a, dig)}${suf} → agora ${num(b, dig)}${suf}`;
-    el.innerHTML = `<div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:6px"><h2 style="margin:0">Relatório do experimento</h2><div class="row" style="gap:6px">${Wd.obsEnded ? '<button class="primary" data-oresume>▶ Continuar observando</button>' : ''}<button data-oexport>⬇ Exportar relatório (HTML)</button><button data-omenu="exit">↩ Voltar ao menu</button></div></div>
-      <div class="panel banner" style="border-left:8px solid ${M.era?.color || '#888'}"><div style="flex:1"><div class="small muted">${esc(worldName())} · de ${fmtDate(st.day, true)} a ${fmtDate(game.day, true)} (${months} meses)${Wd.obsEnded ? ' · <b>experimento encerrado</b>' : ''}</div>
-        <div class="title">O mundo terminou como: <span style="color:${M.era?.color}">${esc(M.era?.name || '—')}</span></div><div class="motto">${esc(M.era?.desc || '')}</div>
-        <div class="small" style="margin-top:4px">Fases do mundo: ${[...(Wd.eraLog || [])].reverse().map(e => `<span class="tag" style="background:${ERAS[e.id]?.color};color:#fff">${fmtMonth(e.day)}: ${esc(e.name)}</span>`).join(' ') || 'sem mudanças de fase'}</div></div></div>
-      <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr))">
-        ${stat('guerras ao todo', allWars.length, `${allWars.filter(w => w.active).length} ainda em curso`)}${stat('países', `${st.countries.length} → ${al.length}`, `${gone.length} sumiram · ${born.length} surgiram`)}${stat('golpes e revoluções', regimes.length)}${stat('alianças', (Wd.alliances || []).length)}
-        ${stat('IDH mundial', num(M.hdi, 3), ch(first[7] / 100, M.hdi, 3))}${stat('pobreza extrema', num(M.poverty, 1) + '%', ch(first[8], M.poverty, 1, '%'))}${stat('democracias', num(M.democracy, 0) + '%', ch(first[6], M.democracy, 0, '%'))}${stat('intervenções do laboratório', (Wd.labLog || []).length)}
-        ${stat('mortos em guerras', fmtK(M.dead || 0), `${fmtK(M.milDead || 0)} soldados · ${fmtK(M.civDead || 0)} civis`)}${stat('refugiados', fmtK(M.refugees || 0))}${stat('riqueza destruída', money(M.gdpLost || 0, 'US$'))}${stat('levantes contra ocupantes', M.revolts || 0, `${M.insurg || 0} focos ativos`)}</div>
-      <div class="grid g2"><div class="panel"><div data-och="r1"></div></div><div class="panel"><div data-och="r2"></div></div><div class="panel"><div data-och="r3"></div></div><div class="panel"><div data-och="r4"></div></div><div class="panel"><div data-och="r5"></div></div><div class="panel"><div data-och="r6"></div></div></div>
-      <div class="panel"><h3>Todas as guerras (${allWars.length})</h3><table class="data small"><tr><th>Atacantes</th><th>Defensores</th><th>Início</th><th class="num">Semanas</th><th class="num">Ocupações</th><th class="num">Soldados mortos</th><th class="num">Civis mortos</th><th>Resultado</th><th>Motivo</th></tr>${[...allWars].reverse().map(w => `<tr><td>${w.a.map(x => fl(x, 14) + ' ' + esc(name(x))).join(', ')}</td><td>${w.b.map(x => fl(x, 14) + ' ' + esc(name(x))).join(', ')}</td><td>${fmtDate(w.since || 0)}</td><td class="num">${dur(w)}</td><td class="num">${(w.occA?.length || 0) + (w.occB?.length || 0)}</td><td class="num">${fmtK((w.casA || 0) + (w.casB || 0))}</td><td class="num">${fmtK(w.civ || 0)}</td><td>${res(w)}</td><td class="small">${esc(w.note || '')}</td></tr>`).join('') || '<tr><td class="muted">Nenhuma.</td></tr>'}</table></div>
-      <div class="grid g2"><div class="panel"><h3>Países que deixaram de existir (${gone.length})</h3><table class="data small">${gone.map(id => `<tr><td>${esc(name(id))}</td><td class="small muted">anexado, dividido ou absorvido</td></tr>`).join('') || '<tr><td class="muted">Nenhum.</td></tr>'}</table></div>
-        <div class="panel"><h3>Estados que surgiram (${born.length})</h3><table class="data small">${born.map(id => { const ns = (Wd.newStates || []).find(x => x.id === id); return `<tr><td>${fl(id, 14)} ${esc(name(id))}</td><td class="small">${ns ? 'separou-se de ' + esc(name(ns.from)) + ' em ' + fmtDate(ns.day) : ''}</td></tr>`; }).join('') || '<tr><td class="muted">Nenhum.</td></tr>'}</table></div></div>
-      <div class="grid g3"><div class="panel"><h3>Quem ganhou território</h3><table class="data small">${delta.filter(x => x[1] > 0).slice(0, 10).map(([id, d]) => `<tr><td>${fl(id, 14)} ${esc(name(id))}</td><td class="num c-good">+${d}</td></tr>`).join('') || '<tr><td class="muted">Ninguém.</td></tr>'}</table></div>
-        <div class="panel"><h3>Quem perdeu território</h3><table class="data small">${delta.filter(x => x[1] < 0).slice(-10).reverse().map(([id, d]) => `<tr><td>${fl(id, 14)} ${esc(name(id))}</td><td class="num c-bad">${d}</td></tr>`).join('') || '<tr><td class="muted">Ninguém.</td></tr>'}</table></div>
-        <div class="panel"><h3>Maiores economias</h3><table class="data small"><tr><th>Início</th><th>Agora</th></tr>${(st.gdp || []).map(([id], i) => `<tr><td>${i + 1}. ${esc(name(id))}</td><td>${nowTop[i] ? fl(nowTop[i], 14) + ' ' + esc(name(nowTop[i])) : ''}</td></tr>`).join('')}</table></div></div>
-      ${(() => { const WS = warSummary(s, data), dead = al.filter(id => (Wd.c[id].milDead || 0) + (Wd.c[id].civDead || 0) > 0.05).sort((a, b) => (Wd.c[b].milDead || 0) + (Wd.c[b].civDead || 0) - (Wd.c[a].milDead || 0) - (Wd.c[a].civDead || 0)).slice(0, 12);
-        return `<div class="grid g3"><div class="panel"><h3>Regiões mais devastadas</h3><table class="data small"><tr><th>Região</th><th>Hoje de</th><th class="num">Destruição</th><th class="num">Semanas</th><th class="num">Civis</th></tr>${WS.worst.map(([p, Dm]) => `<tr><td>${esc(data.geo.prov[p].n)}</td><td>${fl(ownerOf(s, data, p), 14)} ${esc(name(ownerOf(s, data, p)))}</td><td class="num">${num(Dm[0], 0)}%</td><td class="num">${Dm[1]}</td><td class="num">${fmtK(Dm[2])}</td></tr>`).join('') || '<tr><td class="muted">Nenhuma.</td></tr>'}</table></div>
-          <div class="panel"><h3>Focos de insurgência</h3><table class="data small"><tr><th>Região</th><th>Ocupante</th><th>Leal a</th><th class="num">Resistência</th></tr>${WS.hot.map(([p, R]) => `<tr><td>${esc(data.geo.prov[p].n)}</td><td>${esc(name(Wd.occ[p] || ownerOf(s, data, p)))}</td><td class="small">${esc(name(R[2]))}</td><td class="num">${num(R[0], 0)}</td></tr>`).join('') || '<tr><td class="muted">Nenhum.</td></tr>'}</table>
-            ${(Wd.revoltLog || []).length ? `<h4>Levantes vitoriosos</h4>${Wd.revoltLog.slice(0, 10).map(r => `<div class="small">${fmtDate(r.day)} — ${esc(data.geo.prov[r.pid]?.n || '')} contra ${esc(name(r.holder))}</div>`).join('')}` : ''}</div>
-          <div class="panel"><h3>Países que mais perderam vidas</h3><table class="data small"><tr><th>País</th><th class="num">Soldados</th><th class="num">Civis</th></tr>${dead.map(id => `<tr><td>${fl(id, 14)} ${esc(name(id))}</td><td class="num">${fmtK(Wd.c[id].milDead || 0)}</td><td class="num">${fmtK(Wd.c[id].civDead || 0)}</td></tr>`).join('') || '<tr><td class="muted">Nenhum.</td></tr>'}</table></div></div>`; })()}
-      <div class="panel"><h3>Golpes, revoluções e mudanças de regime (${regimes.length})</h3><table class="data small">${regimes.map(r => `<tr><td style="white-space:nowrap">${fmtDate(r.day)}</td><td>${esc(r.text)}</td></tr>`).join('') || '<tr><td class="muted">Nenhuma.</td></tr>'}</table></div>
-      <div class="panel"><h3>Intervenções do laboratório</h3><table class="data small">${(Wd.labLog || []).map(x => `<tr><td style="white-space:nowrap">${fmtDate(x.day)}</td><td>${esc(x.text)}</td></tr>`).join('') || '<tr><td class="muted">Nenhuma — o mundo andou sozinho.</td></tr>'}</table></div>`;
-    const ser = (i, n, c) => ({ name: n, color: c, data: MH.filter(r => r[i] != null).map(r => [r[0], r[i]]) });
-    mountLine(el.querySelector('[data-och="r1"]'), { title: 'Caos e tensão', series: [ser(1, 'Caos', '#c0392b'), ser(2, 'Tensão', '#e67e22')], yMin: 0, yMax: 100, yFmt: v => num(v, 0) });
-    mountLine(el.querySelector('[data-och="r2"]'), { title: 'Guerras ativas', series: [ser(3, 'Guerras', '#7a1d12')], yMin: 0, yFmt: v => num(v, 0) });
-    mountLine(el.querySelector('[data-och="r3"]'), { title: 'IDH (×100), pobreza (%) e democracias (%)', series: [ser(7, 'IDH ×100', '#1e8449'), ser(8, 'Pobreza', '#7e5109'), ser(6, 'Democracias', '#2f6db5')], yMin: 0, yMax: 100, yFmt: v => num(v, 0) });
-    mountLine(el.querySelector('[data-och="r5"]'), { title: 'Custo humano acumulado (mil pessoas)', series: [ser(11, 'Mortos', '#2c2c2c'), ser(12, 'Refugiados', '#b9770e')], yMin: 0, yFmt: v => num(v, 0) });
-    mountLine(el.querySelector('[data-och="r6"]'), { title: 'Destruição (% da população) e focos de insurgência', series: [ser(10, 'Destruição %', '#641e16'), ser(13, 'Insurgências', '#7d3c98')], yMin: 0, yFmt: v => num(v, 1) });
-    const H = Wd.obsHist || { days: [], fams: [] };
-    mountLine(el.querySelector('[data-och="r4"]'), { title: 'Países por família ideológica', series: Object.entries(FAMILIES).map(([k, fm]) => ({ name: fm.short, color: fm.color, data: H.days.map((d, i) => [d, H.fams[i]?.[k] || 0]) })), yMin: 0, yFmt: v => num(v, 0) });
-  }
-  // Exporta a página do relatório (com os gráficos) num arquivo HTML que abre em qualquer navegador.
-  function exportReport() {
-    if (O.page !== 'relatorio') go('relatorio');
-    let css = '';
-    for (const sh of document.styleSheets) { try { for (const r of sh.cssRules) css += r.cssText + '\n'; } catch {} }
-    const body = $('#main').cloneNode(true); body.querySelectorAll('button').forEach(b => b.remove());
-    const html = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Relatório — ${esc(worldName())}</title><style>${css} body{background:#e6e8ec;padding:16px;max-width:1300px;margin:auto}</style></head><body>${body.innerHTML}</body></html>`;
-    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
-    a.download = 'relatorio-' + worldName().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w-]+/g, '_') + '-' + fmtDate(game.day).replace(/\W+/g, '_') + '.html';
-    document.body.appendChild(a); a.click(); a.remove(); toast('Relatório exportado.', 'good');
-  }
-  // Editor de bandeira de qualquer país (só no Observatório).
-  function openFlagEditor(id) {
-    const data = D(), e = ent(id); if (!e) return;
-    let spec = structuredClone(e.flag || (e.iso2 && hasIsoFlag(e.iso2) ? { iso: e.iso2 } : defaultFlag()));
-    let tab = spec.reg ? 'reg' : spec.hist ? 'hist' : spec.iso ? 'current' : 'custom';
-    const isoList = Object.values(data.reg).filter(x => x.iso2 && hasIsoFlag(x.iso2)).sort((a, b) => a.name.localeCompare(b.name, 'pt'));
-    const m = modal(`<h2>🏳 Bandeira de ${esc(nm(id))}</h2><div class="row" style="gap:14px;align-items:flex-start;flex-wrap:nowrap"><div data-fprev>${flagHTML(spec, 140)}</div><div style="flex:1"><div class="tabs">${[['current', 'Atuais'], ['reg', 'Regionais'], ['hist', 'Históricas'], ['custom', 'Personalizada']].map(([k, n]) => `<button data-ftab="${k}">${n}</button>`).join('')}</div><div data-fbody style="margin-top:6px"></div></div></div>
-      <div class="row" style="justify-content:space-between;margin-top:8px"><button data-freset>Voltar à original</button><span><button data-close>Cancelar</button> <button class="primary" data-fok>Aplicar bandeira</button></span></div>`, { wide: true });
-    m.el.classList.add('huge');
-    const pv = () => { m.el.querySelector('[data-fprev]').innerHTML = flagHTML(spec, 140); };
-    const body = () => {
-      m.el.querySelectorAll('[data-ftab]').forEach(b => b.classList.toggle('on', b.dataset.ftab === tab));
-      const fb = m.el.querySelector('[data-fbody]'); fb._pg?.destroy?.();
-      if (tab === 'current') { fb.innerHTML = '<input data-fsearch placeholder="Buscar bandeira…" style="width:100%;margin-bottom:6px"><div data-fpg></div>'; fb._pg = pagedGrid(fb.querySelector('[data-fpg]'), isoList, { size: 60, max: '50vh', item: x => `<button data-iso="${x.iso2}">${flagHTML({ iso: x.iso2 }, 48)}${esc(x.name)}</button>`, name: x => x.name }); }
-      else if (tab === 'reg') { const list = regionalFlags().sort((a, b) => a.name.localeCompare(b.name)); fb.innerHTML = '<input data-fsearch placeholder="Buscar região…" style="width:100%;margin-bottom:6px"><div data-fpg></div>'; fb._pg = pagedGrid(fb.querySelector('[data-fpg]'), list, { size: 60, max: '50vh', item: x => `<button data-regf="${x.key}">${flagHTML({ reg: x.key }, 48)}${esc(x.name)}</button>`, name: x => x.name + ' ' + (x.a3 || '') }); }
-      else if (tab === 'hist') fb.innerHTML = `<div class="flag-grid" style="max-height:50vh">${Object.entries(historicalFlags()).map(([k, h]) => `<button data-hist="${k}">${flagHTML({ hist: k }, 48)}${esc(h.name)}</button>`).join('')}</div>`;
-      else { if (!spec.layout || !Array.isArray(spec.colors)) spec = spec.hist ? structuredClone(historicalFlags()[spec.hist].spec) : defaultFlag(); mountFlagEditor(fb, spec, () => pv()); pv(); }
-    };
-    m.el.addEventListener('click', ev => {
-      const t = ev.target;
-      const tb = t.closest('[data-ftab]'); if (tb) { tab = tb.dataset.ftab; return body(); }
-      const i = t.closest('[data-iso]'); if (i) { spec = { iso: i.dataset.iso }; return pv(); }
-      const r = t.closest('[data-regf]'); if (r) { spec = { reg: r.dataset.regf }; return pv(); }
-      const h = t.closest('[data-hist]'); if (h) { spec = { hist: h.dataset.hist }; return pv(); }
-      if (t.closest('[data-freset]')) { const W0 = W(); if (W0.ents?.[id]?.flagEdited) { const base = data.reg[id]; W0.ents[id] = { ...W0.ents[id], flag: W0.ents[id].flagOrig ?? base?.flag, flagEdited: false }; } m.close(); refresh(); return; }
-      if (t.closest('[data-fok]')) { const W0 = W(); W0.ents ||= {}; const cur = ent(id); W0.ents[id] = { ...cur, flagOrig: cur.flagEdited ? cur.flagOrig : cur.flag, flag: structuredClone(spec), flagEdited: true }; game.save(); m.close(); toast('Bandeira aplicada.', 'good'); refresh(); }
-    });
-    m.el.addEventListener('input', ev => { if (ev.target.matches('[data-fsearch]')) m.el.querySelector('[data-fbody]')._pg?.reset(ev.target.value); });
-    body();
-  }
-
   function renderPage() {
     renderNav();
     const main = $('#main');
@@ -592,28 +472,48 @@ export function mountObservatory(game, { onExit }) {
   function go(p) { const [page, arg] = p.split(':'); O.page = page; O.arg = arg ?? null; renderPage(); window.scrollTo(0, 0); }
   function refresh() { renderTop(); renderTicker(); if (O.page === 'comparar' && O.tl?.playing) return; const y = window.scrollY; renderPage(); window.scrollTo(0, y); }
 
-  // ---------- Tempo ----------
-  function archiveMonth(fromDay) {
-    const Wd = W(), H = headlines(game.day - fromDay + 1, 10);
-    (Wd.editions ||= []).unshift({ day: game.day, label: fmtMonth(fromDay), lines: H.map(l => ({ t: l.text, k: l.type })), meters: { ...Wd.meters, fams: undefined } });
-    if (Wd.editions.length > 36) Wd.editions.length = 36;
+  // Leva o mapa até um país; `jump` abre a página do mapa quando a atual não tem um.
+  function focusCountry(id, jump) {
+    if (!W().c[id]) return toast('Este país não existe mais.', 'warn');
+    O.sel = id;
+    if (jump && !$('#main [data-omap]')) go('mapa');
+    redrawMap(); showSel();
+    if (map) map.zoomToProvinces(new Set(provincesOf(S(), D(), id)), 1.2);
   }
-  function snap() { const Wd = W(); return { wars: Wd.wars.length, states: (Wd.newStates || []).length, regimes: (Wd.regimeLog || []).filter(r => r.kind === 'coup' || r.kind === 'revolution').length }; }
-  function advance(kind) {
+  function autoCamera() {
+    if (!cfg().autoCam || !$('#main [data-omap]')) return;
+    const x = feat.spotlight(); if (!x || !W().c[x.id]) return;
+    requestAnimationFrame(() => focusCountry(x.id));
+    toast('🎥 ' + esc(x.why), 'info');
+  }
+
+  // ---------- Tempo ----------
+  // O tempo anda no Web Worker: a tela continua respondendo enquanto os meses passam.
+  async function advance(kind, months = 1) {
     if (O.busy) return; O.busy = true;
-    const b = snap(), start = game.day, m0 = dateOf(game.day).m;
+    const c = cfg(), skip = months > 1;
+    // Em saltos longos o usuário pediu para chegar lá: não pausa no meio.
+    const pause = skip ? null : { pauseWar: c.pauseWar, pauseState: c.pauseState, pauseRegime: c.pauseRegime };
+    const bar = skip ? progressBar(months) : null;
+    let res = null;
     try {
-      if (kind === 'week') game.nextWeek();
-      else { for (let i = 0; i < 6 && dateOf(game.day).m === m0; i++) game.nextWeek(); archiveMonth(start); }
+      res = await advanceGame(game, { kind, months, pause }, { onProgress: (d, t) => bar?.set(d, t), onChron: (ids, text, type) => extra.onChron(ids, text, type) });
     } catch (e) { console.error(e); toast('Erro na simulação: ' + esc(e.message), 'bad'); setPlaying(false); }
-    O.busy = false; game.save();
-    const a = snap(), c = cfg(), why = [];
-    if (c.pauseWar && a.wars > b.wars) why.push('uma nova guerra começou');
-    if (c.pauseState && a.states > b.states) why.push('nasceu um novo Estado');
-    if (c.pauseRegime && a.regimes > b.regimes) why.push('houve um golpe ou revolução');
-    if (why.length && O.playing) { setPlaying(false); toast(`Pausado: ${why.join(', ')}.`, 'warn'); }
-    refresh();
-    if (kind === 'month' && c.paperMonthly) { O.page = 'jornal'; O.arg = '0'; renderPage(); }
+    bar?.close();
+    O.busy = false;
+    if (!res || res.dropped || O.dead) return;
+    game.save(); feat.autoSnapshot();
+    if (res.why.length && O.playing) { setPlaying(false); toast(`Pausado: ${res.why.join(', ')}.`, 'warn'); }
+    if (skip) { toast(`${res.done} meses simulados.`, 'good'); }
+    refresh(); autoCamera();
+    if (kind === 'month' && !skip && c.paperMonthly) { O.page = 'jornal'; O.arg = '0'; renderPage(); }
+  }
+  function progressBar(total) {
+    const el = document.createElement('div');
+    el.className = 'obs-progress';
+    el.innerHTML = `<div class="panel"><b>Simulando ${total} meses…</b><div class="bar" style="height:14px;margin:8px 0"><i style="width:0%;background:#c9a227"></i></div><span class="small muted">0 de ${total}</span></div>`;
+    document.body.appendChild(el);
+    return { set(d, t) { el.querySelector('i').style.width = d / t * 100 + '%'; el.querySelector('span').textContent = `${d} de ${t}`; }, close() { el.remove(); } };
   }
   function setPlaying(on) {
     O.playing = on; clearInterval(timer);
@@ -661,7 +561,9 @@ export function mountObservatory(game, { onExit }) {
     if (t.closest('[data-oplay]')) { if (W().obsEnded && !O.playing) { W().obsEnded = null; toast('Experimento retomado.', 'info'); } return setPlaying(!O.playing); }
     if (t.closest('[data-oresume]')) { W().obsEnded = null; game.save(); renderTop(); return go('painel'); }
     if (t.closest('[data-oexport]')) return exportReport();
+    if (t.closest('[data-orankall]')) { O.rankAll = !O.rankAll; return renderPage(); }
     if (t.closest('[data-oflag]')) return openFlagEditor(t.closest('[data-oflag]').dataset.oflag);
+    const ev = t.closest('[data-ofocus]'); if (ev) return focusCountry(ev.dataset.ofocus, true);
     const st = t.closest('[data-ostep]'); if (st) { setPlaying(false); return advance(st.dataset.ostep); }
     const g = t.closest('[data-ogo]'); if (g && !t.closest('select,input')) { e.preventDefault(); return go(g.dataset.ogo); }
     const md = t.closest('[data-omode]'); if (md) { O.mode = md.dataset.omode; document.querySelectorAll('[data-omode]').forEach(b => b.classList.toggle('on', b.dataset.omode === O.mode)); return redrawMap(); }
@@ -673,10 +575,11 @@ export function mountObservatory(game, { onExit }) {
   const onChange = e => {
     if ($('#app').hidden) return;
     const t = e.target;
+    if (t.matches('[data-oskip]')) { const m = +t.value; t.value = ''; if (m) { setPlaying(false); advance('month', m); } return; }
     if (t.matches('[data-ospeed]')) { cfg().speed = +t.value; O.elapsed = Math.min(O.elapsed, cfg().speed); renderTop(); return; }
     if (t.matches('[data-oc]')) return act(t.dataset.oc, t.dataset.oc === 'nat' ? +t.value : t.value);
     if (t.matches('[data-olab]')) { const k = t.dataset.olab; game.labAct(k === 'chaos' ? { type: 'chaos', v: +t.value } : { type: 'mul', k, v: +t.value }); renderTop(); return; }
-    if (t.matches('[data-ocfg]')) { cfg()[t.dataset.ocfg] = t.checked; if (t.dataset.ocfg === 'ticker') renderTicker(); if (t.dataset.ocfg === 'labels') redrawMap(); game.save(); return; }
+    if (t.matches('[data-ocfg]')) { cfg()[t.dataset.ocfg] = t.checked; if (t.dataset.ocfg === 'ticker') renderTicker(); if (t.dataset.ocfg === 'labels') redrawMap(); if (t.dataset.ocfg === 'autoCam') autoCamera(); game.save(); return; }
     if (t.matches('[data-ocfgsel]')) { cfg()[t.dataset.ocfgsel] = t.value; O.mode = t.value; game.save(); return; }
     if (t.matches('[data-ofilt]') && t.tagName === 'SELECT') { O.filt[t.dataset.ofilt] = t.value; return renderPage(); }
     if (t.matches('[data-ometric]')) { O.metric = t.value; return renderPage(); }
@@ -695,9 +598,10 @@ export function mountObservatory(game, { onExit }) {
     if (e.code === 'Enter') { e.preventDefault(); advance('week'); }
   };
   document.addEventListener('click', onClick); document.addEventListener('change', onChange); document.addEventListener('input', onInput); document.addEventListener('keydown', onKey);
-  function destroy() { setPlaying(false); document.removeEventListener('click', onClick); document.removeEventListener('change', onChange); document.removeEventListener('input', onInput); document.removeEventListener('keydown', onKey); map = null; mapEl = null; }
+  function destroy() { O.dead = true; setMarkers(null); setPlaying(false); document.removeEventListener('click', onClick); document.removeEventListener('change', onChange); document.removeEventListener('input', onInput); document.removeEventListener('keydown', onKey); map = null; mapEl = null; }
 
   document.body.classList.add('obs-mode');
+  feat.autoSnapshot();
   renderTop(); renderTicker(); renderPage();
   return { destroy: () => { destroy(); document.body.classList.remove('obs-mode'); }, refresh };
 }

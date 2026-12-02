@@ -8,9 +8,9 @@ export const ctx = { game: null, currency: '' };
 export function money(bn, curOverride) {
   const a = Math.abs(bn), sign = bn < 0 ? '−' : '';
   const cur = curOverride || ctx.game?.s?.nation.currency || '';
-  if (a >= 1000) return `${sign}${(a / 1000).toFixed(2)} tri ${cur}`;
-  if (a >= 1) return `${sign}${a.toFixed(1)} bi ${cur}`;
-  return `${sign}${(a * 1000).toFixed(0)} mi ${cur}`;
+  if (a >= 1000) return `${sign}${num(a / 1000, 2)} tri ${cur}`;
+  if (a >= 1) return `${sign}${num(a, 1)} bi ${cur}`;
+  return `${sign}${num(a * 1000, 0)} mi ${cur}`;
 }
 export const num = (v, d = 1) => (v == null || !Number.isFinite(v) ? '—' : v.toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d }));
 export const signed = (v, d = 1) => (v > 0 ? '+' : v < 0 ? '−' : '') + num(Math.abs(v), d);

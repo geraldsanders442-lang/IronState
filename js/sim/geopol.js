@@ -8,6 +8,7 @@ import { secessionMult } from './cohesion.js';
 import { startAiWar, foundState, aiNeighborsOf, MOVEMENTS, movementProvinces } from './newstates.js';
 import { cultureOf } from './names.js';
 import { CRISES } from './worldlife.js';
+import { thin } from './series.js';
 
 const day = s => Math.floor(s.time.min / 1440);
 const norm = x => String(x || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -289,14 +290,18 @@ export function computeMeters(s, data) {
   M.era = classifyWorld(M, fams, ids.length);
   if (W.eraNow !== M.era.id) { if (W.eraNow) (W.eraLog ||= []).unshift({ day: d, id: M.era.id, name: M.era.name }); W.eraNow = M.era.id; }
   (W.meterHist ||= []).push([d, Math.round(M.chaos), Math.round(M.tension), M.wars, Math.round(M.nationalism), Math.round(M.polarization), Math.round(M.democracy), Math.round(M.hdi * 1000) / 10, Math.round(M.poverty * 10) / 10, Math.round(M.freedom), Math.round(M.destruction * 100) / 100, Math.round(M.dead), Math.round(M.refugees), M.insurg]);
-  if (W.meterHist.length > 260) W.meterHist.shift();
+  if (W.meterHist.length > 260) W.meterHist = thin(W.meterHist);
   // Observatório: série mensal por país (PIB, estabilidade, poder, população, províncias) e das famílias ideológicas.
   if (s.spectator && (!W.obsHist || d - (W.obsHist.days.at(-1) ?? -99) >= 28)) {
     const H = W.obsHist ||= { days: [], c: {}, fams: [], prov: {} };
     H.days.push(d); H.fams.push({ ...fams });
     const pc = {}; for (const pid in data.geo.prov) { const o = ownerOf(s, data, pid); pc[o] = (pc[o] || 0) + 1; }
-    for (const id of Object.keys(W.c)) { const c = W.c[id]; if (c.dep) continue; (H.c[id] ||= []).push([d, Math.round(c.gdp), Math.round(c.stab), +aiPower(c).toFixed(1), +c.pop.toFixed(1), pc[id] || 0, Math.round(c.exh || 0), Math.round((c.dmg || 0) * 1000) / 10, Object.keys(FAMILIES).indexOf(famOf(s, data, id)), W.wars.some(w => w.active && [...w.a, ...w.b].includes(id)) ? 1 : 0]); if (H.c[id].length > 120) H.c[id].shift(); }
-    if (H.days.length > 120) { H.days.shift(); H.fams.shift(); }
+    for (const id of Object.keys(W.c)) { const c = W.c[id]; if (c.dep) continue; (H.c[id] ||= []).push([d, Math.round(c.gdp), Math.round(c.stab), +aiPower(c).toFixed(1), +c.pop.toFixed(1), pc[id] || 0, Math.round(c.exh || 0), Math.round((c.dmg || 0) * 1000) / 10, Object.keys(FAMILIES).indexOf(famOf(s, data, id)), W.wars.some(w => w.active && [...w.a, ...w.b].includes(id)) ? 1 : 0]); }
+    if (H.days.length > 120) {
+      const days = thin(H.days), keep = new Set(days);
+      H.fams = H.fams.filter((_, i) => keep.has(H.days[i])); H.days = days;
+      for (const id in H.c) { H.c[id] = H.c[id].filter(r => keep.has(r[0])); if (!H.c[id].length) delete H.c[id]; }
+    }
   }
   return M;
 }

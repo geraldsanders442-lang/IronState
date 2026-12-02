@@ -293,7 +293,7 @@ function nuclearProgramsWeekly(s, data, ctx) {
     if (c.nuclear == null) c.nuclear = !!e?.profile?.nuclear;
     if (c.nuclear) continue;
     if (c.nukeProg) {
-      c.nukeProg += rand(0.4, 1.1);
+      c.nukeProg += rand(0.15, 0.45); // um programa leva de 4 a 12 anos
       if (c.nukeProg >= 100) {
         c.nuclear = true; c.nukeProg = 0;
         ctx.news(`${nm(s, data, id)} realiza seu primeiro teste nuclear!`, 'war');
@@ -304,7 +304,7 @@ function nuclearProgramsWeekly(s, data, ctx) {
     }
     const mi = e?.profile?.milIntensity ?? 0.6;
     const threatened = Object.keys(s.world.c).some(x => s.world.c[x].nuclear && relAI(s, data, id, x) < -50) || (s.nation.nuclear && (s.partners[id]?.rel ?? 0) < -50);
-    if (c.gdp > 120 && (mi >= 1.3 || threatened) && chance(0.0015 * (threatened ? 3 : 1))) {
+    if (c.gdp > 250 && (mi >= 1.3 || threatened) && chance(0.0006 * (threatened ? 2 : 1))) {
       c.nukeProg = 1;
       ctx.news(`Inteligência estrangeira suspeita que ${nm(s, data, id)} iniciou um programa nuclear secreto.`, 'warn');
     }

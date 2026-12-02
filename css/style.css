@@ -259,7 +259,7 @@ table.data td.num, table.data th.num { text-align: right; font-variant-numeric: 
 .paper .lead h1 { font-size: 26px; line-height: 1.15; margin: 6px 0; }
 .paper .story h3 { font-size: 16px; margin: 4px 0; line-height: 1.2; }
 .paper article p { font-size: 13px; color: #333; margin: 2px 0 6px; }
-.paper figure { margin: 0; overflow: hidden; background: #ddd; }
+.paper figure { margin: 0; overflow: hidden; background: linear-gradient(135deg, #6b7280, #374151); }
 .paper figure img { width: 100%; object-fit: cover; display: block; filter: sepia(.18) contrast(1.05); }
 .paper figcaption { font-size: 9px; color: #666; font-family: Verdana, sans-serif; padding: 2px 0; }
 .paper figcaption a { color: #666; }
@@ -530,5 +530,20 @@ kbd { background: #eef0f4; border: 1px solid #c5cad3; border-bottom-width: 2px; 
 .obs-legend2 { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 11px; margin-top: 4px; }
 .obs-legend2 i { display: inline-block; width: 12px; height: 12px; border-radius: 2px; margin-right: 4px; vertical-align: -2px; border: 1px solid #0002; }
 .obs-lead-l { font-family: Georgia, serif; font-size: 17px; font-weight: bold; line-height: 1.25; margin-bottom: 6px; }
+.obs-progress { position: fixed; inset: 0; background: rgba(10,15,25,.55); display: flex; align-items: center; justify-content: center; z-index: 400; }
+.obs-progress .panel { min-width: min(360px, 86vw); }
+.obs-ev { padding: 2px 3px; cursor: pointer; border-radius: 3px; }
+.obs-ev:hover { background: rgba(47,109,181,.12); }
+#sidebar .sec-btn { display: block; width: 100%; text-align: left; background: none; border: 0; cursor: pointer; font: inherit; text-transform: uppercase; }
+#sidebar a[hidden] { display: none !important; }
 body.obs-mode .obs-eye { color: var(--gold, #c9a227); font-size: 28px; line-height: 1; }
 .rank-table td.num { white-space: nowrap; }
+
+/* Observatório no celular: o relógio ocupa a linha inteira em vez de cobrir o título. */
+@media (max-width: 820px) {
+  body.obs-mode #topbar .nation { display: none !important; }
+  body.obs-mode #topbar .clock { grid-column: 1 / -1 !important; grid-row: 1; justify-content: space-between; flex-wrap: wrap; }
+  body.obs-mode #topbar .clock > div { flex: 1 1 100%; }
+  body.obs-mode #topbar .clock .date { max-width: none !important; font-size: 12px !important; white-space: nowrap !important; }
+}
+@media (min-width: 821px) and (max-width: 900px) { #sidebar .sec-btn { display: none; } #sidebar a[hidden] { display: flex !important; } }

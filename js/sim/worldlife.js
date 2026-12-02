@@ -41,24 +41,30 @@ function regimeChanges(s, ctx) {
     const c = W.c[id], e = entOf(s, DATA, id); if (!e?.profile) continue;
     const lib = e.profile.liberty ?? 50;
     let kind = null;
+    // Choques de estabilidade (escândalos, colheitas ruins, protestos): são a faísca das mudanças de regime.
+    if (chance(0.004)) c.stab = clamp(c.stab - rand(12, 28), 5, 95);
     if (lib > 55 && chance(1 / 208)) kind = 'election';
-    else if (lib < 45 && c.stab < 35 && chance(0.02)) kind = 'coup';
-    else if (c.stab < 22 && chance(0.02)) kind = 'revolution';
+    else if (lib < 50 && c.stab < 52 && chance(0.012)) kind = 'coup';
+    else if (c.stab < 32 && chance(0.03)) kind = 'revolution';
+    else if (lib < 55 && chance(0.0016)) kind = 'opening';
+    else if (lib >= 55 && c.stab < 58 && chance(0.004)) kind = 'backslide';
     if (!kind) continue;
     const old = leaderOf(s, id), nb = playerNeighbors(s, DATA).has(id);
     const prof = { ...e.profile };
     if (kind === 'election') { prof.liberty = clamp(lib + rand(-6, 6), 30, 98); prof.market = clamp((prof.market ?? 50) + rand(-15, 15), 5, 95); if (chance(0.25)) prof.align = pick(['W', 'WL', 'N', 'EL']); }
     if (kind === 'coup') { prof.liberty = clamp(lib - 25, 3, 40); prof.regime = 'auth'; prof.regimeName = 'Junta militar'; prof.milIntensity = (prof.milIntensity ?? 1) + 0.4; c.stab = clamp(c.stab + 15, 0, 100); }
+    if (kind === 'opening') { prof.liberty = clamp(lib + 30, 55, 90); prof.regime = 'dem'; prof.regimeName = 'Democracia em transição'; }
+    if (kind === 'backslide') { prof.liberty = clamp(lib - 28, 15, 48); prof.regime = 'hybrid'; prof.regimeName = 'Regime híbrido'; }
     if (kind === 'revolution') { const up = chance(0.5); prof.liberty = clamp(lib + (up ? 30 : -20), 3, 95); prof.regimeName = up ? 'Governo de transição democrática' : 'Governo revolucionário'; prof.regime = up ? 'dem' : 'auth'; c.stab = 40; }
     W.ents ||= {}; W.ents[id] = { ...e, profile: prof };
     W.leaders[id] = null; const L = leaderOf(s, id);
     const nm = e.name;
-    const txt = kind === 'election' ? `Eleições em ${nm}: ${L.name} vence e substitui ${old.name}.` : kind === 'coup' ? `GOLPE em ${nm}: militares derrubam ${old.name}; ${L.name} assume.` : `REVOLUÇÃO em ${nm}: ${old.name} cai; ${L.name} lidera o novo governo.`;
-    ctx.news(txt, kind === 'election' ? 'info' : 'war');
+    const txt = kind === 'election' ? `Eleições em ${nm}: ${L.name} vence e substitui ${old.name}.` : kind === 'coup' ? `GOLPE em ${nm}: militares derrubam ${old.name}; ${L.name} assume.` : kind === 'opening' ? `Abertura democrática em ${nm}: ${L.name} assume após reformas.` : kind === 'backslide' ? `Retrocesso em ${nm}: ${L.name} concentra poderes e sufoca a oposição.` : `REVOLUÇÃO em ${nm}: ${old.name} cai; ${L.name} lidera o novo governo.`;
+    ctx.news(txt, kind === 'election' ? 'info' : kind === 'opening' ? 'good' : kind === 'backslide' ? 'warn' : 'war');
     (W.regimeLog ||= []).unshift({ day: day(s), id, kind, text: txt }); if (W.regimeLog.length > 40) W.regimeLog.length = 40;
     const p = s.partners[id];
-    if (p && kind !== 'election') { p.rel = clamp(p.rel * 0.5 + rand(-15, 15), -100, 100); p.pact = false; }
-    if (nb && kind !== 'election') ctx.card?.(neighborRegimeCard(s, id, kind, L));
+    if (p && (kind === 'coup' || kind === 'revolution')) { p.rel = clamp(p.rel * 0.5 + rand(-15, 15), -100, 100); p.pact = false; }
+    if (nb && (kind === 'coup' || kind === 'revolution')) ctx.card?.(neighborRegimeCard(s, id, kind, L));
   }
 }
 function neighborRegimeCard(s, id, kind, L) {
