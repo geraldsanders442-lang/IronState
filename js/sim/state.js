@@ -157,6 +157,24 @@ export function buildRegions(data, pids, ts, capProv, start = {}) {
 }
 
 // Reatribui províncias às regiões após mudanças territoriais (anexações, cessões, secessões).
+// Tira pessoas do país (expulsas, mortas ou em fuga): a população nacional cai e as regiões onde elas moravam encolhem mais.
+// `home` são as províncias do povo atingido; sem elas, a perda se espalha por igual.
+export function depopulate(s, data, people, home) {
+  const out = Math.min(people / 1e6, Math.max(0, s.econ.pop - 0.0001));
+  if (!(out > 0)) return;
+  const regs = s.regions || [], abs = regs.map(r => s.econ.pop * r.popShare);
+  s.econ.pop -= out;
+  const set = new Set(home || []);
+  let w = regs.map(r => r.provinces.reduce((a, p) => a + (set.has(p) ? data.geo.prov[p].pop || 1 : 0), 0));
+  if (!w.some(x => x > 0)) w = abs;
+  const sum = w.reduce((a, b) => a + b, 0); if (!(sum > 0)) return;
+  // Nenhuma região fica negativa: o que não cabe nela sai das outras.
+  const left = abs.map((a, i) => a - Math.min(a * 0.97, out * w[i] / sum));
+  const taken = abs.reduce((a, x, i) => a + x - left[i], 0), rest = left.reduce((a, b) => a + b, 0);
+  const next = left.map(x => Math.max(0, x - (out - taken) * x / (rest || 1)));
+  const tot = next.reduce((a, b) => a + b, 0); if (!(tot > 0)) return;
+  regs.forEach((r, i) => { if (abs[i] > 0) r.keep = (r.keep ?? 1) * next[i] / abs[i]; r.popShare = next[i] / tot; });
+}
 export function syncRegions(s, data, mine) {
   const set = new Set(mine), known = new Set();
   for (const r of s.regions) { r.provinces = r.provinces.filter(p => set.has(p)); r.provinces.forEach(p => known.add(p)); }
@@ -167,7 +185,7 @@ export function syncRegions(s, data, mine) {
     for (const a3 in byC) s.regions.push({ id: 'r' + s.regions.length + '_' + a3, key: a3, name: `Territórios anexados (${data.reg[a3]?.name || a3})`, provinces: byC[a3], popShare: 0, cap: false, urban: 35, infra: 25, housing: 40, pollution: 20, unrest: 75, invest: 5, industryShare: 0.05, sep: 0.9, annexed: true });
   }
   s.regions = s.regions.filter(r => r.provinces.length);
-  const pop = r => r.provinces.reduce((a, p) => a + (data.geo.prov[p].pop || 0), 0);
+  const pop = r => r.provinces.reduce((a, p) => a + (data.geo.prov[p].pop || 0), 0) * (r.keep ?? 1);
   const tot = s.regions.reduce((a, r) => a + pop(r), 0) || 1;
   for (const r of s.regions) { r.popShare = pop(r) / tot; r.cap = r.provinces.includes(s.nation.capitalProv); }
   const ind = s.regions.reduce((a, r) => a + r.industryShare, 0) || 1;

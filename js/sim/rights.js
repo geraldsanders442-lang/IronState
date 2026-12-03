@@ -3,6 +3,7 @@
 import { clamp, chance, rand, pick } from './util.js';
 import { allocateSeats, computeVote } from './politics.js';
 import { endGame } from './regime.js';
+import { depopulate } from './state.js';
 
 const day = s => Math.floor(s.time.min / 1440);
 const popPeople = s => s.econ.pop * 1e6;
@@ -77,7 +78,9 @@ export function deport(s, data, n) {
   const w = cdOk(s, 'deport', 3); if (w) return { ok: false, msg: w };
   const f = n / Math.max(1, have), dp = n / popPeople(s);
   R.imm = Math.max(0, R.imm - dp * 100); R.deported += n;
-  s.econ.pop = Math.max(0.0001, s.econ.pop - n / 1e6);
+  // Os grupos de imigrantes em "Povos e minorias" encolhem na mesma proporção.
+  for (const g of s.min?.groups || []) if (g.kind === 'immigrant' && g.id !== s.min.favored) { const out = g.pop * f; g.pop -= out; g.expelled += out; s.min.expelled += out; }
+  depopulate(s, data, n);
   s.econ.gdp *= 1 - 0.7 * dp;
   s.econ.treasury -= n * 1.8e-6;
   add(s, 'unemployment', -dp * 40, 0, 60);

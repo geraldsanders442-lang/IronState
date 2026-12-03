@@ -3,7 +3,7 @@ import { esc, num, bar, toast, modal } from './dom.js';
 import { li } from './lucide.js';
 import { rerender } from './app.js';
 import { fmtDate } from '../sim/util.js';
-import { ensureMin, STANCES, prejudice, favoredGroup } from '../sim/minority.js';
+import { ensureMin, STANCES, prejudice, favoredGroup, goneText } from '../sim/minority.js';
 import { ensureOrd } from '../sim/order.js';
 
 const KIND_NAME = { majority: 'maioria', ethnic: 'étnico', indigenous: 'indígena', african: 'afrodescendente', immigrant: 'imigrantes', religious: 'religioso', roma: 'roma', settler: 'minoria privilegiada' };
@@ -15,10 +15,17 @@ export function ethnicPage(el, game) {
   const total = Math.max(1, s.econ.pop * 1e6);
   const rows = m.groups.map(g => {
     const isFav = g.id === m.favored, pr = prejudice(s, g), pct = g.pop / total * 100;
-    const stance = Object.entries(STANCES).map(([k, v]) => `<button class="small ${g.stance === k ? (k === 'protect' ? 'primary' : 'bad') : ''}" data-op="stance" data-arg="${g.id}|${k}" title="${esc(v.desc)}" ${isFav ? 'disabled' : ''}>${v.short}</button>`).join('');
+    const none = g.pop < 1;
+    const stance = Object.entries(STANCES).map(([k, v]) => `<button class="small ${!none && g.stance === k ? (k === 'protect' ? 'primary' : 'bad') : ''}" data-op="stance" data-arg="${g.id}|${k}" title="${esc(v.desc)}" ${isFav || none ? 'disabled' : ''}>${v.short}</button>`).join('');
+    // Povo que não existe mais no país: só o aviso e os botões desativados.
+    if (none) return `<div class="panel tight" style="margin:6px 0">
+      <div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap"><b>${esc(g.name)}</b><span class="tag">${KIND_NAME[g.kind] || g.kind}</span></div>
+      <div class="small muted" style="margin:4px 0">${esc(goneText(g))}</div>
+      <div class="seg" style="flex-wrap:wrap">${stance}</div>
+      <div class="row" style="gap:6px;margin-top:4px"><button class="small" disabled>Identificar-me com este grupo</button><button class="small" disabled>Confiscar bens e terras</button></div></div>`;
     const kin = g.kin.length ? `<div class="small muted">Simpatizantes: ${g.kin.map(k => `${esc(nameOf(k))} (${Math.round(s.partners[k]?.rel ?? 0)})`).join(', ')}</div>` : '';
     return `<div class="panel tight" style="margin:6px 0;${isFav ? 'border-left:5px solid #2c4170' : g.stance === 'exterminate' ? 'border-left:5px solid #7a1d12' : ''}">
-      <div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap"><b>${esc(g.name)}</b><span class="small">${isFav ? '<span class="tag blue">seu grupo</span> ' : ''}<span class="tag">${KIND_NAME[g.kind] || g.kind}</span> · ${num(pct, 1)}% · ${num(g.pop, 0)} pessoas</span></div>
+      <div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap"><b>${esc(g.name)}</b><span class="small">${isFav ? '<span class="tag blue">seu grupo</span> ' : ''}<span class="tag">${KIND_NAME[g.kind] || g.kind}</span> · ${num(pct, 1)}% · ${num(g.pop, 0)} pessoas <span class="muted">(eram ${num(g.pop0, 0)})</span></span></div>
       ${isFav ? '<div class="small muted">O governante se identifica com este grupo; a polícia e o Estado o favorecem.</div>' : `
       <div class="grid g3" style="margin-top:4px"><div><div class="small">Tensão <b>${num(g.tension, 0)}</b></div>${bar(g.tension, tone(g.tension))}</div><div><div class="small">Perseguição <b>${num(g.pers, 0)}</b></div>${bar(g.pers, tone(g.pers))}</div><div><div class="small">Proteção legal <b>${num(g.prot, 0)}</b></div>${bar(g.prot, g.prot > 50 ? 'good' : 'warn')}</div></div>
       <div class="small muted">Preconceito da sociedade e da polícia contra o grupo: ${num(pr * 100, 0)}%${g.dead ? ` · <b class="bad">${num(g.dead, 0)} mortos</b>` : ''}${g.expelled ? ` · ${num(g.expelled, 0)} expulsos` : ''}${g.fled ? ` · ${num(g.fled, 0)} fugiram` : ''}${g.armed ? ' · <b>milícia armada ativa</b>' : ''}</div>

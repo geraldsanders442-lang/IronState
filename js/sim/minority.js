@@ -4,9 +4,10 @@
 // O jogador também pode se identificar com uma minoria e voltar-se contra a maioria (ex.: expulsar os Boers na África do Sul, ou o oposto).
 import { clamp, chance, rand, pick, random } from './util.js';
 import { PLY, aiPower, shiftRelAI } from './world.js';
-import { aiNeighborsOf, startAiWar } from './newstates.js';
+import { aiNeighborsOf, startAiWar, MOVEMENTS, movementProvinces } from './newstates.js';
+import { depopulate } from './state.js';
 import { entityGroups, slug } from './peoples.js';
-import { famOf, nationalismOf } from './geopol.js';
+import { famOf, nationalismOf, ETHNIC, ethnicProvinces } from './geopol.js';
 import { ensureOrd, spawnArmedGroup } from './order.js';
 import { ensureRights, liberty } from './rights.js';
 
@@ -46,6 +47,7 @@ export function ensureMin(s, data) {
   };
   return s.min;
 }
+export const goneText = g => `${g.name} não fazem mais parte da demografia do país.`;
 export const favoredGroup = s => s.min?.groups.find(g => g.id === s.min.favored);
 const note = (s, text, kind = 'info') => { const m = s.min; m.log.unshift({ day: day(s), text, kind }); if (m.log.length > 50) m.log.length = 50; };
 const share = (s, g) => g.pop / Math.max(1, s.econ.pop * 1e6) * 100;
@@ -61,6 +63,15 @@ export function prejudice(s, g) {
   return clamp((base + rev) * hard, 0, 1.4);
 }
 
+// Onde o povo mora, para a queda de população aparecer na região certa. Religiões, imigrantes e afins não têm terra própria.
+const HOMELAND = { curdos: 'kurdistan', uigures: 'eturkestan', tibetanos: 'tibet', mongois: 'smongolia', chechenos: 'ichkeria', tartaros: 'tatarstan', catalaes: 'catalonia', bascos: 'basque', escoceses: 'scotland', flamengos: 'flanders', quebequenses: 'quebec', abcazios: 'abkhaz', tamis: 'tamil', saarauis: 'sahrawi', balochis: 'balochistan', baluches: 'balochistan', papuas: 'wpapua', tigrinios: 'tigray', oromos: 'oromia', igbos: 'biafra', shans: 'shan' };
+export function homeland(data, g) {
+  const key = slug(g.noun), mv = MOVEMENTS.find(x => x.id === HOMELAND[key]);
+  if (mv) return movementProvinces(data, mv);
+  const e = ETHNIC.find(x => slug(x.people) === key);
+  return e ? ethnicProvinces(data, e) : [];
+}
+
 // ---------- Simulação semanal ----------
 export function weeklyMinorities(s, data, ctx) {
   if (s.flags.micronation || s.ascent || s.spectator) return;
@@ -71,7 +82,8 @@ export function weeklyMinorities(s, data, ctx) {
   const mods = {}; const addM = (k, v) => { mods[k] = (mods[k] || 0) + v; };
   let persW = 0, tensW = 0, totDead = 0, totExp = 0, worstPers = 0;
   for (const g of m.groups) {
-    if (g.id === m.favored || g.pop < 1) { g.pers = 0; if (g.pop < 1 && g.stance !== 'neutral') g.stance = 'neutral'; continue; }
+    if (g.pop < 1) { g.pop = 0; g.share = 0; g.pers = 0; g.tension = 0; g.stance = 'neutral'; disband(s, g); continue; }
+    if (g.id === m.favored) { g.share = share(s, g); g.pers = 0; continue; }
     g.share = share(s, g);
     const prej = prejudice(s, g), st0 = STANCES[g.stance];
     // Meta de perseguição: política explícita ou a polícia agindo por conta própria.
@@ -87,24 +99,30 @@ export function weeklyMinorities(s, data, ctx) {
     // Efeitos da política escolhida sobre pessoas.
     const kdef = KIND[g.kind] || KIND.ethnic;
     if (g.stance === 'assimilate' && g.pop > 1000) { const mv = g.pop * 0.0016 * eff; g.pop -= mv; addToFav(m, mv); }
-    if (g.pers >= 55 && g.stance !== 'expel' && g.stance !== 'exterminate') { // fuga espontânea
-      const fl = Math.min(g.pop, g.pop * (g.pers - 50) / 50 * 0.0035 * (s.policies.borders === 'closed' ? 0.25 : 1));
-      if (fl >= 1) { g.pop -= fl; g.fled += fl; m.fled += fl; totExp += fl; }
+    if (g.pers >= 30 && g.stance !== 'expel' && g.stance !== 'exterminate') { // fuga espontânea: segregação e violência já fazem gente partir
+      const fl = Math.min(g.pop, g.pop * (g.pers - 28) / 72 * 0.004 * (s.policies.borders === 'closed' ? 0.25 : 1));
+      if (fl >= 1) { g.pop -= fl; g.fled += fl; m.fled += fl; totExp += fl; depopulate(s, data, fl, homeland(data, g)); }
     }
+    // Expulsão e extermínio têm um fim: parte do ritmo vem do tamanho original, e o resto pequeno sai de uma vez.
+    const last = g.pop <= Math.max(500, g.pop0 * 0.01);
     if (g.stance === 'expel') {
-      const rm = Math.min(g.pop, g.pop * 0.012 * eff * (w > 0.4 ? 0.35 : 1) * rand(0.7, 1.3) + 10);
+      const rm = last ? g.pop : Math.min(g.pop, (g.pop * 0.012 + g.pop0 * 0.004) * eff * (w > 0.4 ? 0.35 : 1) * rand(0.7, 1.3) + 10);
+      if (g.kind === 'immigrant' && R) R.imm = Math.max(0, R.imm * (1 - rm / g.pop));
       g.pop -= rm; g.expelled += rm; m.expelled += rm; totExp += rm;
       const loot = rm / Math.max(1, people) * s.econ.gdp * kdef.econ * 0.6; s.econ.treasury += loot * 0.4; st.corruption = clamp(st.corruption + loot / Math.max(1, s.econ.gdp) * 4, 0, 100);
       st.inequality = clamp(st.inequality + rm / Math.max(1, people) * 3, 0, 100);
       s.econ.gdp *= 1 - rm / Math.max(1, people) * kdef.econ * 0.55;
-      s.econ.pop = Math.max(0.0001, s.econ.pop - rm / 1e6);
+      depopulate(s, data, rm, homeland(data, g));
     }
     if (g.stance === 'exterminate') {
-      const k = Math.min(g.pop, g.pop * 0.009 * eff * (w > 0.4 ? 0.3 : 1) * rand(0.6, 1.4) + 5);
+      const before = g.pop;
+      const k = Math.min(g.pop, last ? g.pop * 0.4 : (g.pop * 0.009 + g.pop0 * 0.002) * eff * (w > 0.4 ? 0.3 : 1) * rand(0.6, 1.4) + 5);
       g.pop -= k; g.dead += k; m.killed += k; totDead += k; m.genocide = true;
-      const flee = Math.min(g.pop, g.pop * 0.01 * rand(0.5, 1.4)); g.pop -= flee; g.fled += flee; m.fled += flee; totExp += flee;
+      const flee = last ? g.pop : Math.min(g.pop, (g.pop * 0.01 + g.pop0 * 0.002) * rand(0.5, 1.4));
+      if (g.kind === 'immigrant' && R) R.imm = Math.max(0, R.imm * (1 - (k + flee) / before));
+      g.pop -= flee; g.fled += flee; m.fled += flee; totExp += flee;
       s.econ.gdp *= 1 - (k + flee) / Math.max(1, people) * kdef.econ * 0.5;
-      s.econ.pop = Math.max(0.0001, s.econ.pop - (k + flee) / 1e6);
+      depopulate(s, data, k + flee, homeland(data, g));
       if (R) R.abuse = clamp(R.abuse + 0.9, 0, 100);
     }
     if (g.stance === 'seize') { /* ação pontual, ver minAct */ }
@@ -120,7 +138,8 @@ export function weeklyMinorities(s, data, ctx) {
     if (g.pers >= 62 && g.stance !== 'expel' && g.stance !== 'exterminate' && (m.cd['exp' + g.id] ?? -999) + 150 < d && chance(0.25) && !s.issues.pending.some(p => String(p.id).startsWith('min_'))) { m.cd['exp' + g.id] = d; ctx.card(cardExpel(s, data, g)); }
     // Reação dos países simpatizantes.
     reactKin(s, data, ctx, g, m, d);
-    if (g.pop < g.pop0 * 0.03 && g.pop0 > 500 && !g.gone) { g.gone = true; g.stance = 'neutral'; note(s, `Os ${g.noun} praticamente deixaram de existir no país.`, 'bad'); ctx.news(`Os ${g.noun} foram quase eliminados do país: ${fmt(g.dead)} mortos e ${fmt(g.fled + g.expelled)} deslocados.`, 'bad'); }
+    if (g.pop < g.pop0 * 0.03 && g.pop0 > 500 && !g.gone) { g.gone = true; note(s, `Os ${g.noun} praticamente deixaram de existir no país.`, 'bad'); ctx.news(`Os ${g.noun} foram quase eliminados do país: ${fmt(g.dead)} mortos e ${fmt(g.fled + g.expelled)} deslocados.`, 'bad'); }
+    if (g.pop < 1) { g.pop = 0; g.share = 0; g.pers = 0; g.stance = 'neutral'; note(s, `Não resta nenhum dos ${g.noun} no país.`, 'bad'); ctx.news(`Não resta nenhum dos ${g.noun} em ${s.nation.shortName}: ${fmt(g.dead)} mortos e ${fmt(g.fled + g.expelled)} deslocados.`, 'bad'); }
   }
   // Consequências agregadas.
   addM('stability', persW * 5.5 + (worstPers > 60 ? 0.5 : 0) - Math.max(0, tensW - 0.05) * 11);   // a maioria aprova; a tensão cobra depois
@@ -141,6 +160,13 @@ export function weeklyMinorities(s, data, ctx) {
   // Prisão do líder: o genocídio acelera o mandado do TPI e a intervenção.
   if (m.genocide && R && R.icc.state === 'none' && R.heat >= 3) R.heat += 1.5;
 }
+// Sem o povo, a milícia dele acaba.
+function disband(s, g) {
+  if (!g.armed) return;
+  const arm = s.armed?.find(a => a.id === g.armed && a.active);
+  if (arm) { arm.active = false; note(s, `"${arm.name}" se dissolve: não resta quem a sustente.`); }
+  g.armed = null;
+}
 function addToFav(m, n) { const f = m.groups.find(g => g.id === m.favored); if (f) f.pop += n; }
 
 function incident(s, data, ctx, g) {
@@ -151,7 +177,7 @@ function incident(s, data, ctx, g) {
     [`Pogrom contra ${g.noun}: bairros inteiros são destruídos e dezenas morrem.`, `Milhares de ${g.noun} fogem das cidades após uma noite de massacres.`, `Execuções em massa de ${g.noun} são denunciadas por testemunhas e satélites.`],
   ];
   const txt = pick(T[L - 1]); note(s, txt, 'bad'); ctx.news(txt, 'bad');
-  if (L >= 2) { const dead = Math.round(g.pop * 0.0004 * L * rand(0.5, 1.5)); if (dead > 0) { g.pop -= dead; g.dead += dead; s.min.killed += dead; s.econ.pop = Math.max(0.0001, s.econ.pop - dead / 1e6); } }
+  if (L >= 2) { const dead = Math.round(g.pop * 0.0004 * L * rand(0.5, 1.5)); if (dead > 0) { g.pop -= dead; g.dead += dead; s.min.killed += dead; depopulate(s, data, dead, homeland(data, g)); } }
   for (const r of s.regions) if (r.minority && !r.cap) r.unrest = clamp(r.unrest + 2 * L, 0, 100);
 }
 
@@ -233,6 +259,7 @@ function cardKin(s, data, g, kin) {
 // Respostas às questões: act = { type:'extra', op:'minAct', gid, choice }.
 export function minCardAct(s, data, act, ctx) {
   const m = ensureMin(s, data), g = m.groups.find(x => x.id === act.gid), o = ensureOrd(s);
+  if (g && g.pop < 1) return goneText(g);
   switch (act.choice) {
     case 'reform': if (g) { g.pers = Math.max(0, g.pers - 22); g.tension = Math.max(0, g.tension - 12); } o.police = clamp(o.police - 14, 0, 100); return 'A polícia passa a ter controle civil; policiais foram afastados.';
     case 'protect': if (g) { g.stance = 'protect'; g.pers = Math.max(0, g.pers - 12); } return g ? `O governo adota proteção legal aos ${g.noun}.` : '';
@@ -257,6 +284,7 @@ export function minAct(s, data, op, arg) {
   switch (op) {
     case 'stance': {
       if (!g) return { ok: false, msg: 'Grupo inválido.' };
+      if (g.pop < 1) return { ok: false, msg: goneText(g) };
       if (g.id === m.favored) return { ok: false, msg: 'Você se identifica com este grupo: mude a identificação primeiro.' };
       if (!STANCES[val]) return { ok: false, msg: 'Política inválida.' };
       if (g.stance === val) return { ok: false, msg: 'Já é a política atual.' };
@@ -267,6 +295,7 @@ export function minAct(s, data, op, arg) {
     }
     case 'align': {
       if (!g) return { ok: false, msg: 'Grupo inválido.' };
+      if (g.pop < 1) return { ok: false, msg: goneText(g) };
       if (m.favored === g.id) return { ok: false, msg: 'Você já se identifica com este grupo.' };
       if ((m.cd.align ?? -999) + 180 > d) return { ok: false, msg: 'Aguarde para mudar de identificação de novo.' };
       m.cd.align = d; const old = favoredGroup(s); m.favored = g.id; g.stance = 'neutral'; g.pers = 0; g.tension = Math.max(0, g.tension - 15); g.prot = clamp(g.prot + 25, 0, 100);
@@ -276,6 +305,7 @@ export function minAct(s, data, op, arg) {
     }
     case 'seize': {
       if (!g) return { ok: false, msg: 'Grupo inválido.' };
+      if (g.pop < 1) return { ok: false, msg: goneText(g) };
       if (g.id === m.favored) return { ok: false, msg: 'Não se confisca o grupo com o qual você se identifica.' };
       if (g.seized) return { ok: false, msg: 'Os bens já foram confiscados.' };
       const kd = KIND[g.kind] || KIND.ethnic, gain = s.econ.gdp * (g.pop / Math.max(1, s.econ.pop * 1e6)) * kd.econ * 0.35;

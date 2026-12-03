@@ -1,7 +1,7 @@
 // Povos e minorias: polícia autônoma persegue, políticas (proteger, expulsar, exterminar), reações internacionais e inversão de identidade.
 import { Game } from '../js/sim/game.js';
 import { loadData } from './sim-data.mjs';
-import { ensureMin, minAct, prejudice } from '../js/sim/minority.js';
+import { ensureMin, minAct, prejudice, homeland } from '../js/sim/minority.js';
 import { ensureOrd } from '../js/sim/order.js';
 const data = loadData();
 const mem = () => ({ store: {}, getItem(k) { return this.store[k] ?? null; }, setItem(k, v) { this.store[k] = v; }, removeItem() {} });
@@ -59,5 +59,28 @@ const grp = (g, id) => g.s.min.groups.find(x => x.id === id);
   for (let w = 0; w < 120; w++) g.nextWeek();
   const n = Object.keys(g.s.world.minor || {}).length, news = g.s.log.filter(l => /perseg|pogrom|genocídio|Expuls|polícia/i.test(l.text)).length;
   ok(n >= 1 && news >= 1, `observador: ${n} país(es) com perseguição, ${news} notícias`);
+}
+// Os números acompanham o que foi feito: expulsão e extermínio chegam a zero, segregação esvazia aos poucos.
+for (const stance of ['expel', 'exterminate', 'segregate']) {
+  const g = start('TUR', 'zero-' + stance), G = g.s.min.groups[1];
+  g.s.st.control = 80; minAct(g.s, data, 'stance', G.id + '|' + stance);
+  const first = G.pop, nat = g.s.econ.pop, home = homeland(data, G);
+  const regOf = () => g.s.regions.map(r => ({ abs: g.s.econ.pop * r.popShare, mine: r.provinces.filter(p => home.includes(p)).length / r.provinces.length }));
+  const before = regOf();
+  week(g); week(g); week(g); week(g);
+  const after = regOf(), idx = before.map((r, i) => i).sort((a, b) => before[b].mine - before[a].mine);
+  const loss = i => 1 - after[i].abs / before[i].abs;
+  if (stance !== 'segregate') ok(g.s.econ.pop < nat, `${stance}: população nacional cai (${nat.toFixed(2)} → ${g.s.econ.pop.toFixed(2)} mi)`);
+  if (stance !== 'segregate') ok(before.length > 1 && loss(idx[0]) > loss(idx.at(-1)) + 0.005, `${stance}: a região curda perde mais (${(loss(idx[0]) * 100).toFixed(1)}% vs ${(loss(idx.at(-1)) * 100).toFixed(1)}%)`);
+  ok(Math.abs(g.s.regions.reduce((a, r) => a + r.popShare, 0) - 1) < 1e-6, 'as regiões continuam somando 100%');
+  for (let i = 0; i < 220; i++) { g.s.st.control = Math.max(g.s.st.control, 60); week(g); g.s.over = null; }
+  if (stance === 'segregate') ok(G.pop < first * 0.9, `segregação faz gente partir (${(first / 1e6).toFixed(1)} → ${(G.pop / 1e6).toFixed(1)} mi)`);
+  else {
+    ok(G.pop === 0 && G.share === 0 && G.stance === 'neutral' && !G.armed, `${stance}: não resta ninguém do grupo (${Math.round(G.pop)})`);
+    for (const [op, arg] of [['stance', G.id + '|protect'], ['stance', G.id + '|expel'], ['align', G.id], ['seize', G.id]]) {
+      const r = minAct(g.s, data, op, arg);
+      ok(!r.ok && r.msg.includes('não fazem mais parte da demografia'), `grupo extinto recusa ${arg}`);
+    }
+  }
 }
 console.log(fails ? 'FALHOU' : 'OK'); process.exit(fails ? 1 : 0);
