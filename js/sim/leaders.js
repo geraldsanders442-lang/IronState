@@ -1,7 +1,7 @@
 // Governantes estrangeiros: idade, mandatos, eleições, mortes, quedas, linhas de sucessão,
 // o balanço de cada governo (rankings do Observatório) e o efeito das trocas nas relações com o jogador.
 import { clamp, chance, rand, pick, shuffle } from './util.js';
-import { cultureOf, leaderName, genderize, personOf, titleOf, surnameOf, childName, isFemaleName, POOLS } from './names.js';
+import { cultureOf, knownCulture, homeCulture, leaderName, genderize, personOf, titleOf, surnameOf, childName, isFemaleName, POOLS } from './names.js';
 import { peopleCulture, rivalry, rivalCeiling } from './ethnos.js';
 import { compat, famOfProfile, playerFam } from './ideofam.js';
 import { PLY, entOf } from './world.js';
@@ -33,12 +33,29 @@ function titleFor(id, p, sys) {
   return gov === 'parl' || gov === 'cmon' || gov === 'mon' ? 'Primeiro-ministro' : 'Presidente';
 }
 const provsOf = (s, data, id) => { const out = []; for (const pid in data.geo.prov) if ((s.world.owner[pid] || data.geo.prov[pid].a3) === id) out.push(pid); return out; };
-// Cultura dos nomes: o povo que de fato habita o país vem antes da cultura do país de origem.
+// Cultura dos nomes: de quem de fato habita o país, nunca de quem o ocupou antes.
 export function nameCulture(s, id) {
   const e = entOf(s, DATA, id);
   if (e?.namecul) return e.namecul;
   if (e?.custom || e?.secededFrom) { const c = peopleCulture(DATA, provsOf(s, DATA, id)); if (c) return c; }
-  return e?.culture || cultureOf(DATA, e?.origin || e?.secededFrom || id);
+  if (knownCulture(id)) return knownCulture(id);
+  // Nações do editor e movimentos catalogados trazem a própria cultura; restaurações (lib_, abs_) não.
+  if (e?.culture && (e.custom || (e.movement && !/^(lib|abs)_/.test(e.movement)))) return e.culture;
+  return homeCulture(DATA, provsOf(s, DATA, id)) || cultureOf(DATA, e?.origin || e?.secededFrom || e?.successorOf || id);
+}
+// Saves antigos: nomes ingleses dados por engano a povos que não falam inglês.
+const wrongEnglish = (name, cult) => {
+  const [first, ...rest] = personOf(name).split(' '), last = rest.join(' ');
+  return cult !== 'en' && POOLS.en.first.includes(first) && POOLS.en.last.includes(last) && !POOLS[cult]?.last.includes(last);
+};
+function fixNames(s, id, L) {
+  L.nc = 1;
+  const cult = nameCulture(s, id);
+  if (personOf(entOf(s, DATA, id)?.leaderName) !== personOf(L.name) && wrongEnglish(L.name, cult)) {
+    L.name = genderize(`${titleOf(L.name)} ${leaderName(cult)}`.trim());
+    L.line = [];
+  } else if (L.line?.some(h => wrongEnglish(h.name, cult))) L.line = [];
+  fillLine(s, id, L);
 }
 const fitsCulture = (name, cult) => !['ug', 'bo', 'ku', 'ce'].includes(cult) || (POOLS[cult].last.includes(surnameOf(name)));
 
@@ -83,7 +100,7 @@ function newLeader(s, id, over = {}) {
   (s.world.leaderUsed ||= {})[id] = true;
   const born = over.born ?? d - Math.round(sys === 'monarchy' ? rand(35, 75) : rand(44, 72)) * 365;
   const L = {
-    name: genderize(`${title} ${person}`), traits: shuffle(Object.keys(LTRAITS)).slice(0, 2), since: d, born, age: ageAt(born, d), sys, terms: 1, how: over.how || null,
+    nc: 1, name: genderize(`${title} ${person}`), traits: shuffle(Object.keys(LTRAITS)).slice(0, 2), since: d, born, age: ageAt(born, d), sys, terms: 1, how: over.how || null,
     st: snapshotStart(s, id), acc: { n: 0, stab: 0, lib: 0, hunger: 0, persec: 0, dead: 0, genocide: false, started: 0, won: 0, lost: 0, land: 0 },
   };
   if (sys === 'elected' || sys === 'hybrid') { L.term = hashTerm(id); L.next = d + Math.round(rand(0.15, 1) * L.term * 365); }
@@ -108,6 +125,7 @@ export function leaderOf(s, id) {
   const W = s.world; W.leaders ||= {};
   if (!W.leaders[id] && W.c[id]) W.leaders[id] = newLeader(s, id);
   else if (W.leaders[id] && !W.leaders[id].acc && W.c[id]) upgrade(s, id, W.leaders[id]);
+  if (DATA && W.leaders[id] && !W.leaders[id].nc && W.c[id]) fixNames(s, id, W.leaders[id]);
   return W.leaders[id];
 }
 

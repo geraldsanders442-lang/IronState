@@ -1,12 +1,12 @@
 // Líderes: trocas ao longo dos anos, sucessão, rankings, nomes por povo e rivalidades.
 // Uso: node tests/leaders-test.mjs [anos]
 import { Game } from '../js/sim/game.js';
-import { leaderOf, leaderRankings, regimeShift } from '../js/sim/leaders.js';
+import { leaderOf, leaderRankings, regimeShift, retireLeader, nameCulture } from '../js/sim/leaders.js';
 import { rivalry, rivalCeiling, peopleCulture } from '../js/sim/ethnos.js';
 import { childName, surnameOf, POOLS } from '../js/sim/names.js';
 import { succeed, successionKind } from '../js/sim/politics.js';
 import { foundState, MOVEMENTS, movementProvinces } from '../js/sim/newstates.js';
-import { PLY, entOf, relAI } from '../js/sim/world.js';
+import { PLY, entOf, relAI, setOwner, territoryChanged } from '../js/sim/world.js';
 import { loadData } from './sim-data.mjs';
 
 const data = loadData();
@@ -87,5 +87,30 @@ s.pol.leader.heir = null;
 const parent = s.nation.leader, r = succeed(s, 'natural');
 ok(successionKind(s) === 'monarchy' && (r.deposed || surnameOf(r.name) === surnameOf(parent)), `sucessão do jogador: ${parent} → ${r.name}`);
 ok(s.pol.leader.heir && surnameOf(s.pol.leader.heir.name) === surnameOf(r.name), `novo herdeiro: ${s.pol.leader.heir.name}`);
+
+// 7) Países ocupados, restaurados ou partidos não ganham nomes ingleses
+const g3 = new Game(data, mem);
+g3.start({ seed: 9, spectator: true, scenario: 'existing', provinces: ['ATA+99?'], answers, difficulty: 'normal', flag: {}, nation: NAT });
+s = g3.s;
+const rus = data.geo.byCountry.RUS, russian = n => POOLS.ru.last.includes(surnameOf(n));
+const east = rus.filter(p => !peopleCulture(data, [p])).slice(0, 12);
+for (const p of east) setOwner(s, data, p, 'USA');
+territoryChanged(s);
+const quiet = { news() {}, log() {}, transfer() {} };
+const back = foundState(s, data, quiet, { pids: east, from: 'USA', movement: { id: 'lib_RUS', name: 'Rússia Livre', short: 'Rússia', ideo: '-', flag: { layout: 'h3', colors: ['#fff', '#00f', '#f00'] }, profile: { liberty: 60, market: 50 } } });
+ok(back && russian(leaderOf(s, back).name), `Rússia restaurada de ocupação americana: ${back && leaderOf(s, back).name}`);
+for (let i = 0; i < 5; i++) { retireLeader(s, back, 'teste'); if (!russian(leaderOf(s, back).name)) { ok(false, 'nome após troca: ' + leaderOf(s, back).name); break; } }
+s.world.ents.SUC9_RUS = { ...data.reg.RUS, id: 'SUC9_RUS', successorOf: 'RUS' };
+s.world.c.SUC9_RUS = { ...s.world.c.RUS, id: 'SUC9_RUS' };
+for (const p of rus.filter(p => !east.includes(p) && !peopleCulture(data, [p])).slice(0, 8)) setOwner(s, data, p, 'SUC9_RUS');
+territoryChanged(s);
+ok(nameCulture(s, 'SUC9_RUS') === 'ru', 'Estado sucessor da Rússia usa nomes russos');
+// Save antigo com o erro: o nome é refeito uma vez; um nome escolhido pelo jogador fica.
+const Lw = leaderOf(s, back);
+Lw.name = 'Presidente John Williams'; delete Lw.nc;
+ok(russian(leaderOf(s, back).name), `save antigo consertado: John Williams → ${leaderOf(s, back).name}`);
+g3.labAct({ type: 'country', id: 'RUS', v: 'leader', name: 'John Williams' });
+delete leaderOf(s, 'RUS').nc;
+ok(surnameOf(leaderOf(s, 'RUS').name) === 'Williams', 'nome definido pelo jogador é mantido: ' + leaderOf(s, 'RUS').name);
 
 console.log(fails ? fails + ' FALHAS' : 'OK'); process.exit(fails ? 1 : 0);

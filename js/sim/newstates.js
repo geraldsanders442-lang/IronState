@@ -3,7 +3,7 @@
 import { clamp, chance, rand, pick, random } from './util.js';
 import { PLY, entOf, ownerOf, provincesOf, isAlive, components, relAI, shiftRelAI } from './world.js';
 import { transfer } from './war.js';
-import { cultureOf } from './names.js';
+import { cultureOf, homeCulture } from './names.js';
 import { peopleCulture } from './ethnos.js';
 import { retireLeader } from './leaders.js';
 import { regionalFlagFor, regionalBest } from './regflags.js';
@@ -204,7 +204,7 @@ export function foundState(s, data, ctx, { pids, from, movement, why = 'declara 
   if (from !== PLY && movement && stateExists(s, data, movement.name, regionalFlagFor(data, pids, movement.id), movement.id)) return null;
   W.ents ||= {}; W.newStates ||= [];
   let id = 'NEW' + (W.newStates.length + 1);
-  const base = entOf(s, data, from), culture = movement?.culture || base?.culture || (from === PLY ? s.nation.culture : cultureOf(data, base?.origin || base?.secededFrom || from)) || 'en';
+  const base = entOf(s, data, from), culture = movement?.culture || homeCulture(data, pids) || (from === PLY ? s.nation.culture : null) || 'en';
   const cap = biggest(data, pids), rgRaw = regionName(data, pids), rgName = ptName(rgRaw);
   let name, flag, profile, ideo;
   if (movement) ({ name, flag, profile, ideo } = { name: movement.name, flag: structuredClone(movement.flag), profile: { ...movement.profile, resources: base?.profile?.resources || [] }, ideo: movement.ideo });

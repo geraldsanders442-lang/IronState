@@ -76,6 +76,15 @@ export function cultureOf(data, id) {
   if (e?.parent && BY[e.parent]) return BY[e.parent];
   return BY_REGION[e?.regions?.[0]] || 'en';
 }
+// País de verdade (com cultura própria na tabela), não um Estado criado durante a partida.
+export const knownCulture = id => BY[id] || null;
+// Cultura de quem mora num território: o país de origem da maior parte da população.
+export function homeCulture(data, provs) {
+  const w = {};
+  for (const pid of provs || []) { const p = data.geo.prov[pid]; if (p) { const a = p.o3 || p.a3; w[a] = (w[a] || 0) + Math.max(1, p.pop || 1); } }
+  const top = Object.keys(w).sort((a, b) => w[b] - w[a])[0];
+  return top ? cultureOf(data, top) : null;
+}
 export function personName(culture, rnd = random) {
   const p = POOLS[culture] || POOLS.en;
   return `${p.first[Math.floor(rnd() * p.first.length)]} ${p.last[Math.floor(rnd() * p.last.length)]}`;
